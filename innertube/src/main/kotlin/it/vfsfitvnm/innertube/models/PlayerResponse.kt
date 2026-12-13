@@ -35,7 +35,10 @@ data class PlayerResponse(
         val adaptiveFormats: List<AdaptiveFormat>? = null
     ) {
         val highestQualityFormat: AdaptiveFormat?
-            get() = adaptiveFormats?.findLast { it.itag == 251 || it.itag == 140 }
+            get() = adaptiveFormats?.findLast { (it.itag == 251 || it.itag == 140) && it.url != null }
+                ?: adaptiveFormats?.filter { it.mimeType.startsWith("audio/") && it.url != null }
+                    ?.maxByOrNull { it.bitrate ?: it.averageBitrate ?: 0L }
+                ?: adaptiveFormats?.findLast { it.itag == 251 || it.itag == 140 }
 
         @Serializable
         data class AdaptiveFormat(

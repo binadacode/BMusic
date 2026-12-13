@@ -6,12 +6,17 @@ import io.ktor.http.isSuccess
 import io.ktor.utils.io.readAvailable
 import it.vfsfitvnm.innertube.Innertube
 import it.vfsfitvnm.innertube.models.Context
+import it.vfsfitvnm.innertube.models.bodies.NextBody
 import it.vfsfitvnm.innertube.models.bodies.PlayerBody
 import it.vfsfitvnm.innertube.requests.fetchVisitorData
+import it.vfsfitvnm.innertube.requests.lyrics
 import it.vfsfitvnm.innertube.requests.player
 import it.vfsfitvnm.innertube.requests.playerContexts
+import it.vfsfitvnm.innertube.requests.relatedPage
 import it.vfsfitvnm.innertube.requests.requestPlayer
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Test
 
 class PlayerDiag {
@@ -77,5 +82,21 @@ class PlayerDiag {
                 }
             }
         }
+    }
+
+    @Test
+    @Throws(Exception::class)
+    fun testRelatedPage(): Unit = runBlocking {
+        val result = Innertube.relatedPage(NextBody(videoId = "J7p4bzqLvCw"))
+        val page = result?.getOrThrow()
+        println(
+            "RELATED: songs=${page?.songs?.size} albums=${page?.albums?.size} " +
+                "artists=${page?.artists?.size} playlists=${page?.playlists?.size}"
+        )
+        assertNotNull("Expected non-null RelatedPage", page)
+        assertFalse("Expected non-empty related songs", page?.songs.isNullOrEmpty())
+
+        val lyrics = Innertube.lyrics(NextBody(videoId = "J7p4bzqLvCw"))?.getOrThrow()
+        println("LYRICS length=${lyrics?.length}")
     }
 }

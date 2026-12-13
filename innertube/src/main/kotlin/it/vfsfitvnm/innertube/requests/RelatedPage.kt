@@ -20,17 +20,26 @@ suspend fun Innertube.relatedPage(body: NextBody) = runCatchingNonCancellable {
         mask("contents.singleColumnMusicWatchNextResultsRenderer.tabbedRenderer.watchNextTabbedResultsRenderer.tabs.tabRenderer(endpoint,title)")
     }.body<NextResponse>()
 
-    val browseId = nextResponse
+    val tabs = nextResponse
         .contents
         ?.singleColumnMusicWatchNextResultsRenderer
         ?.tabbedRenderer
         ?.watchNextTabbedResultsRenderer
         ?.tabs
-        ?.getOrNull(2)
+
+    val browseId = tabs
+        ?.firstOrNull { tab ->
+            val renderer = tab.tabRenderer
+            val browseEndpoint = renderer?.endpoint?.browseEndpoint
+            browseEndpoint?.type == "MUSIC_PAGE_TYPE_TRACK_RELATED" ||
+                browseEndpoint?.browseId?.startsWith("MPTR") == true ||
+                renderer?.title.equals("Related", ignoreCase = true)
+        }
         ?.tabRenderer
         ?.endpoint
         ?.browseEndpoint
         ?.browseId
+        ?: tabs?.getOrNull(2)?.tabRenderer?.endpoint?.browseEndpoint?.browseId
         ?: return@runCatchingNonCancellable null
 
     val response = client.post(browse) {

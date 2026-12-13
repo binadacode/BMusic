@@ -16,17 +16,26 @@ suspend fun Innertube.lyrics(body: NextBody): Result<String?>? = runCatchingNonC
         mask("contents.singleColumnMusicWatchNextResultsRenderer.tabbedRenderer.watchNextTabbedResultsRenderer.tabs.tabRenderer(endpoint,title)")
     }.body<NextResponse>()
 
-    val browseId = nextResponse
+    val tabs = nextResponse
         .contents
         ?.singleColumnMusicWatchNextResultsRenderer
         ?.tabbedRenderer
         ?.watchNextTabbedResultsRenderer
         ?.tabs
-        ?.getOrNull(1)
+
+    val browseId = tabs
+        ?.firstOrNull { tab ->
+            val renderer = tab.tabRenderer
+            val browseEndpoint = renderer?.endpoint?.browseEndpoint
+            browseEndpoint?.type == "MUSIC_PAGE_TYPE_TRACK_LYRICS" ||
+                browseEndpoint?.browseId?.startsWith("MPLY") == true ||
+                renderer?.title.equals("Lyrics", ignoreCase = true)
+        }
         ?.tabRenderer
         ?.endpoint
         ?.browseEndpoint
         ?.browseId
+        ?: tabs?.getOrNull(1)?.tabRenderer?.endpoint?.browseEndpoint?.browseId
         ?: return@runCatchingNonCancellable null
 
     val response = client.post(browse) {

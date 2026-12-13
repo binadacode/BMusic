@@ -62,8 +62,15 @@ object Innertube {
         header("X-Goog-FieldMask", value)
 
     internal fun HttpRequestBuilder.clientHeaders(client: Context.Client) {
-        client.userAgent?.let { header(HttpHeaders.UserAgent, it) }
-        client.clientId?.let { header("X-YouTube-Client-Name", it) }
+        client.userAgent?.let {
+            headers.remove(HttpHeaders.UserAgent)
+            header(HttpHeaders.UserAgent, it)
+        }
+        client.clientId?.let {
+            headers.remove("X-YouTube-Client-Name")
+            header("X-YouTube-Client-Name", it)
+        }
+        headers.remove("X-YouTube-Client-Version")
         header("X-YouTube-Client-Version", client.clientVersion)
     }
 

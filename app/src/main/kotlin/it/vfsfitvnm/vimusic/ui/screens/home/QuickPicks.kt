@@ -95,9 +95,14 @@ fun QuickPicks(
 
     LaunchedEffect(Unit) {
         Database.trending().distinctUntilChanged().collect { song ->
-            if ((song == null && relatedPageResult == null) || trending?.id != song?.id) {
-                relatedPageResult =
+            if (relatedPageResult?.getOrNull() == null || trending?.id != song?.id) {
+                val primaryResult =
                     Innertube.relatedPage(NextBody(videoId = (song?.id ?: "J7p4bzqLvCw")))
+                relatedPageResult = if (primaryResult?.getOrNull() != null || song == null) {
+                    primaryResult
+                } else {
+                    Innertube.relatedPage(NextBody(videoId = "J7p4bzqLvCw")) ?: primaryResult
+                }
             }
             trending = song
         }
@@ -321,7 +326,7 @@ fun QuickPicks(
                 }
 
                 Unit
-            } ?: relatedPageResult?.exceptionOrNull()?.let {
+            } ?: relatedPageResult?.let {
                 BasicText(
                     text = "An error has occurred",
                     style = typography.s.secondary.center,
