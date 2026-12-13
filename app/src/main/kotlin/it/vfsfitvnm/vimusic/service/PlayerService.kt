@@ -15,6 +15,7 @@ import android.content.res.Configuration
 import android.database.SQLException
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.drawable.Icon
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -26,6 +27,7 @@ import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Handler
+import android.os.PowerManager
 import android.text.format.DateUtils
 import android.util.Log
 import androidx.compose.runtime.getValue
@@ -69,6 +71,7 @@ import androidx.media3.exoplayer.audio.SonicAudioProcessor
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
+import androidx.palette.graphics.Palette
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.mkv.MatroskaExtractor
 import androidx.media3.extractor.mp4.FragmentedMp4Extractor
@@ -83,6 +86,7 @@ import it.vfsfitvnm.vimusic.Database
 import it.vfsfitvnm.vimusic.MainActivity
 import it.vfsfitvnm.vimusic.R
 import it.vfsfitvnm.vimusic.enums.ExoPlayerDiskCacheMaxSize
+import it.vfsfitvnm.vimusic.enums.LiveUpdateIconStyle
 import it.vfsfitvnm.vimusic.enums.LiveUpdatePillStyle
 import it.vfsfitvnm.vimusic.models.Event
 import it.vfsfitvnm.vimusic.models.QueuedMediaItem
@@ -105,6 +109,7 @@ import it.vfsfitvnm.vimusic.utils.isAtLeastAndroid6
 import it.vfsfitvnm.vimusic.utils.isAtLeastAndroid8
 import it.vfsfitvnm.vimusic.utils.isInvincibilityEnabledKey
 import it.vfsfitvnm.vimusic.utils.isShowingThumbnailInLockscreenKey
+import it.vfsfitvnm.vimusic.utils.liveUpdateIconStyleKey
 import it.vfsfitvnm.vimusic.utils.liveUpdatePillStyleKey
 import it.vfsfitvnm.vimusic.utils.liveUpdatesEnabledKey
 import it.vfsfitvnm.vimusic.utils.mediaItems
@@ -131,6 +136,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 
 @Suppress("DEPRECATION")
 class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListener.Callback,
@@ -171,13 +177,34 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     override var isInvincibilityEnabled = false
 
     private var isLiveUpdatesEnabled = true
-    private var liveUpdatePillStyle = LiveUpdatePillStyle.Title
+    private var liveUpdatePillStyle = LiveUpdatePillStyle.Waveform
+    private var liveUpdateIconStyle = LiveUpdateIconStyle.Thumbnail
+    private var liveUpdateAnimationStep = 0
     private var lastLiveUpdateMediaId: String? = null
-    private var lastLiveUpdateProgress: Int? = null
+    private var lastLiveUpdateProgressKey: Int? = null
+    private var liveUpdateArtworkUri: Uri? = null
+    private var liveUpdateArtworkBitmap: Bitmap? = null
+    private var liveUpdateThumbnailIcon: Icon? = null
+    private var liveUpdateAccentColor: Int? = null
+    private var liveUpdateArtworkJob: Job? = null
+    private var powerManager: PowerManager? = null
+    private var screenStateReceiver: BroadcastReceiver? = null
 
-    private val liveUpdateProgressRunnable = object : Runnable {
+    private val liveUpdateTickRunnable = object : Runnable {
         override fun run() {
-            if (player.isPlaying) {
+            if (!player.isPlaying || !isScreenInteractive()) return
+            val durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
+            val animates = LiveUpdateHelper.needsAnimationTick(
+                liveUpdatePillStyle,
+                liveUpdateIconStyle
+            ) || (durationMs <= 0L && (
+                liveUpdatePillStyle == LiveUpdatePillStyle.RemainingTime ||
+                    liveUpdatePillStyle == LiveUpdatePillStyle.ProgressPercent
+                ))
+            if (animates) {
+                liveUpdateAnimationStep++
+                updateLiveUpdateNotification(force = true)
+            } else {
                 updateLiveUpdateNotification(force = false)
             }
         }
@@ -252,7 +279,11 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         isShowingThumbnailInLockscreen =
             preferences.getBoolean(isShowingThumbnailInLockscreenKey, false)
         isLiveUpdatesEnabled = preferences.getBoolean(liveUpdatesEnabledKey, true)
-        liveUpdatePillStyle = preferences.getEnum(liveUpdatePillStyleKey, LiveUpdatePillStyle.Title)
+        liveUpdatePillStyle =
+            preferences.getEnum(liveUpdatePillStyleKey, LiveUpdatePillStyle.Waveform)
+        liveUpdateIconStyle =
+            preferences.getEnum(liveUpdateIconStyleKey, LiveUpdateIconStyle.Thumbnail)
+        powerManager = getSystemService()
         audioQuality = preferences.getEnum(audioQualityKey, AudioQuality.Highest)
         audioCodec = preferences.getEnum(audioCodecKey, AudioCodec.Auto)
 
@@ -323,6 +354,31 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         registerReceiver(notificationActionReceiver, filter)
 
+        if (isAtLeastAndroid16) {
+            screenStateReceiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    when (intent.action) {
+                        Intent.ACTION_SCREEN_ON -> {
+                            if (player.shouldBePlaying) {
+                                updateLiveUpdateNotification(force = true)
+                            }
+                        }
+
+                        Intent.ACTION_SCREEN_OFF -> {
+                            handler.removeCallbacks(liveUpdateTickRunnable)
+                        }
+                    }
+                }
+            }
+            registerReceiver(
+                screenStateReceiver,
+                IntentFilter().apply {
+                    addAction(Intent.ACTION_SCREEN_ON)
+                    addAction(Intent.ACTION_SCREEN_OFF)
+                }
+            )
+        }
+
         maybeResumePlaybackWhenDeviceConnected()
     }
 
@@ -339,12 +395,17 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         preferences.unregisterOnSharedPreferenceChangeListener(this)
 
         cancelLiveUpdateNotification()
+        clearLiveUpdateArtworkCache()
 
         player.removeListener(this)
         player.stop()
         player.release()
 
         unregisterReceiver(notificationActionReceiver)
+        screenStateReceiver?.let { receiver ->
+            runCatching { unregisterReceiver(receiver) }
+        }
+        screenStateReceiver = null
 
         mediaSession.isActive = false
         mediaSession.release()
@@ -407,8 +468,16 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         if (mediaItem == null) {
             bitmapProvider.listener?.invoke(null)
-        } else if (mediaItem.mediaMetadata.artworkUri == bitmapProvider.lastUri) {
-            bitmapProvider.listener?.invoke(bitmapProvider.lastBitmap)
+            clearLiveUpdateArtworkCache()
+        } else {
+            val artworkUri = mediaItem.mediaMetadata.artworkUri
+            if (artworkUri != liveUpdateArtworkUri) {
+                clearLiveUpdateArtworkCache()
+            }
+            if (artworkUri == bitmapProvider.lastBitmapUri && bitmapProvider.lastBitmap != null) {
+                bitmapProvider.listener?.invoke(bitmapProvider.lastBitmap)
+                updateLiveUpdateArtwork(artworkUri, bitmapProvider.lastBitmap)
+            }
         }
 
         if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) {
@@ -418,6 +487,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         if (mediaItem == null) {
             cancelLiveUpdateNotification()
         } else if (player.shouldBePlaying) {
+            liveUpdateAnimationStep = 0
             updateLiveUpdateNotification(force = true)
         }
     }
@@ -761,11 +831,21 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
             liveUpdatesEnabledKey -> {
                 isLiveUpdatesEnabled = sharedPreferences.getBoolean(key, true)
+                liveUpdateAnimationStep = 0
                 updateLiveUpdateNotification(force = true)
             }
 
             liveUpdatePillStyleKey -> {
-                liveUpdatePillStyle = sharedPreferences.getEnum(key, LiveUpdatePillStyle.Title)
+                liveUpdatePillStyle =
+                    sharedPreferences.getEnum(key, LiveUpdatePillStyle.Waveform)
+                liveUpdateAnimationStep = 0
+                updateLiveUpdateNotification(force = true)
+            }
+
+            liveUpdateIconStyleKey -> {
+                liveUpdateIconStyle =
+                    sharedPreferences.getEnum(key, LiveUpdateIconStyle.Thumbnail)
+                liveUpdateAnimationStep = 0
                 updateLiveUpdateNotification(force = true)
             }
 
@@ -825,18 +905,67 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             )
             .addAction(R.drawable.play_skip_forward, "Skip forward", nextIntent)
 
-        bitmapProvider.load(mediaMetadata.artworkUri) { bitmap ->
+        val artworkUri = mediaMetadata.artworkUri
+        bitmapProvider.load(artworkUri) { bitmap ->
             maybeShowSongCoverInLockScreen()
             notificationManager?.notify(NotificationId, builder.setLargeIcon(bitmap).build())
-            if (player.shouldBePlaying) {
-                updateLiveUpdateNotification(force = true, artwork = bitmap)
+            if (artworkUri == player.mediaMetadata.artworkUri) {
+                updateLiveUpdateArtwork(artworkUri, bitmapProvider.lastBitmap)
             }
         }
 
         return builder.build()
     }
 
-    private fun updateLiveUpdateNotification(force: Boolean = false, artwork: Bitmap? = null) {
+    private fun isScreenInteractive(): Boolean = powerManager?.isInteractive != false
+
+    private fun clearLiveUpdateArtworkCache() {
+        liveUpdateArtworkJob?.cancel()
+        liveUpdateArtworkJob = null
+        liveUpdateArtworkUri = null
+        liveUpdateArtworkBitmap = null
+        liveUpdateThumbnailIcon = null
+        liveUpdateAccentColor = null
+    }
+
+    private fun updateLiveUpdateArtwork(artworkUri: Uri?, bitmap: Bitmap?) {
+        if (!isAtLeastAndroid16) return
+        if (artworkUri == null || bitmap == null) {
+            if (artworkUri == null) {
+                clearLiveUpdateArtworkCache()
+            }
+            return
+        }
+        if (artworkUri == liveUpdateArtworkUri && bitmap === liveUpdateArtworkBitmap) return
+
+        liveUpdateArtworkJob?.cancel()
+        liveUpdateArtworkUri = artworkUri
+        liveUpdateArtworkBitmap = bitmap
+        liveUpdateThumbnailIcon = null
+        liveUpdateAccentColor = null
+
+        liveUpdateArtworkJob = coroutineScope.launch(Dispatchers.Default) {
+            val thumbnailIcon = runCatching { LiveUpdateHelper.createThumbnailIcon(bitmap) }.getOrNull()
+            val extractedColor = runCatching {
+                LiveUpdateHelper.extractThumbnailColor(
+                    Palette.from(bitmap).maximumColorCount(8).generate()
+                )
+            }.getOrNull()
+
+            withContext(Dispatchers.Main) {
+                if (liveUpdateArtworkUri != artworkUri || liveUpdateArtworkBitmap !== bitmap) return@withContext
+                val changed =
+                    thumbnailIcon !== liveUpdateThumbnailIcon || extractedColor != liveUpdateAccentColor
+                liveUpdateThumbnailIcon = thumbnailIcon
+                liveUpdateAccentColor = extractedColor
+                if (changed && player.shouldBePlaying) {
+                    updateLiveUpdateNotification(force = true)
+                }
+            }
+        }
+    }
+
+    private fun updateLiveUpdateNotification(force: Boolean = false) {
         if (!isAtLeastAndroid16 || !isLiveUpdatesEnabled) {
             cancelLiveUpdateNotification()
             return
@@ -855,18 +984,32 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         val durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
         val positionMs = player.currentPosition.coerceAtLeast(0L)
-        val progress = LiveUpdateHelper.computeProgress(positionMs, durationMs)
+        val ringStep = LiveUpdateHelper.computeProgressRingStep(positionMs, durationMs)
+        val percent = LiveUpdateHelper.computeProgressPercent(positionMs, durationMs) ?: 255
+        val progressKey = (ringStep shl 8) or percent
         val mediaId = currentMediaItem.mediaId
 
-        if (!force && mediaId == lastLiveUpdateMediaId && progress == lastLiveUpdateProgress) {
-            scheduleLiveUpdateProgressTick(durationMs)
+        if (!force && mediaId == lastLiveUpdateMediaId && progressKey == lastLiveUpdateProgressKey) {
+            scheduleLiveUpdateTick(durationMs)
             return
         }
 
         lastLiveUpdateMediaId = mediaId
-        lastLiveUpdateProgress = progress
+        lastLiveUpdateProgressKey = progressKey
 
         val mediaMetadata = player.mediaMetadata
+        val artworkUri = mediaMetadata.artworkUri
+        if (artworkUri != null && artworkUri != liveUpdateArtworkUri) {
+            if (artworkUri == bitmapProvider.lastBitmapUri && bitmapProvider.lastBitmap != null) {
+                updateLiveUpdateArtwork(artworkUri, bitmapProvider.lastBitmap)
+            } else if (artworkUri != bitmapProvider.lastUri) {
+                bitmapProvider.load(artworkUri) {
+                    if (artworkUri == player.mediaMetadata.artworkUri) {
+                        updateLiveUpdateArtwork(artworkUri, bitmapProvider.lastBitmap)
+                    }
+                }
+            }
+        }
         val sleepTimerText = timerJob?.millisLeft?.value?.takeIf { it > 0L }?.let { millisLeft ->
             "Sleep timer: ${DateUtils.formatElapsedTime(millisLeft / 1000).removePrefix("0")}"
         }
@@ -876,37 +1019,55 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             channelId = LiveUpdateNotificationChannelId,
             title = mediaMetadata.title,
             artist = mediaMetadata.artist,
-            subText = sleepTimerText ?: mediaMetadata.albumTitle,
-            artwork = artwork ?: bitmapProvider.bitmap,
+            subText = sleepTimerText,
             positionMs = positionMs,
             durationMs = durationMs,
             pillStyle = liveUpdatePillStyle,
+            iconStyle = liveUpdateIconStyle,
+            animationStep = liveUpdateAnimationStep,
+            artwork = liveUpdateArtworkBitmap,
+            thumbnailIcon = liveUpdateThumbnailIcon,
+            accentColor = liveUpdateAccentColor,
             contentIntent = activityPendingIntent<MainActivity>(
                 requestCode = LiveUpdateNotificationId,
                 flags = PendingIntent.FLAG_UPDATE_CURRENT
             ) {
                 putExtra("expandPlayerBottomSheet", true)
-            },
-            prevIntent = Action.previous.pendingIntent,
-            pauseIntent = Action.pause.pendingIntent,
-            nextIntent = Action.next.pendingIntent
+            }
         )
 
         notificationManager?.notify(LiveUpdateNotificationId, liveNotification)
-        scheduleLiveUpdateProgressTick(durationMs)
+        scheduleLiveUpdateTick(durationMs)
     }
 
-    private fun scheduleLiveUpdateProgressTick(durationMs: Long) {
-        handler.removeCallbacks(liveUpdateProgressRunnable)
-        if (player.isPlaying && durationMs > 0L) {
-            handler.postDelayed(liveUpdateProgressRunnable, LiveUpdateProgressIntervalMs)
+    private fun scheduleLiveUpdateTick(durationMs: Long) {
+        handler.removeCallbacks(liveUpdateTickRunnable)
+        if (!player.isPlaying || !isScreenInteractive()) return
+
+        val needsAnim = LiveUpdateHelper.needsAnimationTick(
+            liveUpdatePillStyle,
+            liveUpdateIconStyle
+        ) || (durationMs <= 0L && (
+            liveUpdatePillStyle == LiveUpdatePillStyle.RemainingTime ||
+                liveUpdatePillStyle == LiveUpdatePillStyle.ProgressPercent
+            ))
+
+        val needsProgress = durationMs > 0L && LiveUpdateHelper.needsProgressTick(
+            liveUpdatePillStyle,
+            liveUpdateIconStyle
+        )
+
+        when {
+            needsAnim -> handler.postDelayed(liveUpdateTickRunnable, LiveUpdateAnimationIntervalMs)
+            needsProgress -> handler.postDelayed(liveUpdateTickRunnable, LiveUpdateProgressIntervalMs)
         }
     }
 
     private fun cancelLiveUpdateNotification() {
-        handler.removeCallbacks(liveUpdateProgressRunnable)
+        handler.removeCallbacks(liveUpdateTickRunnable)
+        liveUpdateAnimationStep = 0
         lastLiveUpdateMediaId = null
-        lastLiveUpdateProgress = null
+        lastLiveUpdateProgressKey = null
         notificationManager?.cancel(LiveUpdateNotificationId)
     }
 
@@ -1286,6 +1447,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         const val LiveUpdateNotificationId = 1003
         const val LiveUpdateNotificationChannelId = "live_updates_channel_id"
-        const val LiveUpdateProgressIntervalMs = 3_000L
+        const val LiveUpdateAnimationIntervalMs = 1_200L
+        const val LiveUpdateProgressIntervalMs = 2_500L
     }
 }

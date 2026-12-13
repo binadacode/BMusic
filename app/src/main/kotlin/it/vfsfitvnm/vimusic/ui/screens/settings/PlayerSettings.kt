@@ -27,6 +27,7 @@ import it.vfsfitvnm.innertube.models.AudioCodec
 import it.vfsfitvnm.innertube.models.AudioQuality
 import it.vfsfitvnm.vimusic.LocalPlayerAwareWindowInsets
 import it.vfsfitvnm.vimusic.LocalPlayerServiceBinder
+import it.vfsfitvnm.vimusic.enums.LiveUpdateIconStyle
 import it.vfsfitvnm.vimusic.enums.LiveUpdatePillStyle
 import it.vfsfitvnm.vimusic.service.LiveUpdateHelper
 import it.vfsfitvnm.vimusic.ui.components.themed.Header
@@ -35,6 +36,7 @@ import it.vfsfitvnm.vimusic.utils.audioCodecKey
 import it.vfsfitvnm.vimusic.utils.audioQualityKey
 import it.vfsfitvnm.vimusic.utils.isAtLeastAndroid16
 import it.vfsfitvnm.vimusic.utils.isAtLeastAndroid6
+import it.vfsfitvnm.vimusic.utils.liveUpdateIconStyleKey
 import it.vfsfitvnm.vimusic.utils.liveUpdatePillStyleKey
 import it.vfsfitvnm.vimusic.utils.liveUpdatesEnabledKey
 import it.vfsfitvnm.vimusic.utils.persistentQueueKey
@@ -61,7 +63,14 @@ fun PlayerSettings() {
     var skipSilence by rememberPreference(skipSilenceKey, false)
     var volumeNormalization by rememberPreference(volumeNormalizationKey, false)
     var liveUpdatesEnabled by rememberPreference(liveUpdatesEnabledKey, true)
-    var liveUpdatePillStyle by rememberPreference(liveUpdatePillStyleKey, LiveUpdatePillStyle.Title)
+    var liveUpdatePillStyle by rememberPreference(
+        liveUpdatePillStyleKey,
+        LiveUpdatePillStyle.Waveform
+    )
+    var liveUpdateIconStyle by rememberPreference(
+        liveUpdateIconStyleKey,
+        LiveUpdateIconStyle.Thumbnail
+    )
     var canPostLiveUpdates by remember {
         mutableStateOf(LiveUpdateHelper.canPostPromotedNotifications(context))
     }
@@ -117,10 +126,26 @@ fun PlayerSettings() {
 
             SwitchSettingEntry(
                 title = "Status bar Live Updates",
-                text = "Show an ongoing status bar pill with playback progress on Android 16+",
+                text = "Show a live playback pill in the Android 16+ status bar",
                 isChecked = liveUpdatesEnabled,
                 onCheckedChange = {
                     liveUpdatesEnabled = it
+                }
+            )
+
+            EnumValueSelectorSettingsEntry(
+                title = "Status bar pill icon",
+                selectedValue = liveUpdateIconStyle,
+                isEnabled = liveUpdatesEnabled,
+                onValueSelected = { liveUpdateIconStyle = it },
+                valueText = {
+                    when (it) {
+                        LiveUpdateIconStyle.Thumbnail -> "Song thumbnail"
+                        LiveUpdateIconStyle.MusicNote -> "Music notes"
+                        LiveUpdateIconStyle.Equalizer -> "Animated equalizer"
+                        LiveUpdateIconStyle.ProgressRing -> "Progress ring"
+                        LiveUpdateIconStyle.AppLogo -> "ViMusic logo"
+                    }
                 }
             )
 
@@ -131,9 +156,12 @@ fun PlayerSettings() {
                 onValueSelected = { liveUpdatePillStyle = it },
                 valueText = {
                     when (it) {
-                        LiveUpdatePillStyle.Title -> "Song title (short)"
-                        LiveUpdatePillStyle.RemainingTime -> "Time remaining"
-                        LiveUpdatePillStyle.ElapsedTime -> "Elapsed time"
+                        LiveUpdatePillStyle.Waveform -> "Animated waveform (·|‖|·)"
+                        LiveUpdatePillStyle.TitleTicker -> "Scrolling song title"
+                        LiveUpdatePillStyle.ProgressPercent -> "Track progress (%)"
+                        LiveUpdatePillStyle.Title -> "Short song title"
+                        LiveUpdatePillStyle.RemainingTime -> "Live countdown (2:45)"
+                        LiveUpdatePillStyle.ElapsedTime -> "Elapsed time (1:24)"
                         LiveUpdatePillStyle.IconOnly -> "Icon only"
                     }
                 }
@@ -166,7 +194,7 @@ fun PlayerSettings() {
             )
 
             SettingsDescription(
-                text = "Live Updates appear as a pill in the status bar, on the lock screen, and at the top of the notification shade while music is playing."
+                text = "Shows a compact live pill in the status bar when you leave ViMusic. Android hides an app's own status bar pill while that app is open on screen."
             )
         }
 

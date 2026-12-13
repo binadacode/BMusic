@@ -19,6 +19,9 @@ class BitmapProvider(
     var lastUri: Uri? = null
         private set
 
+    var lastBitmapUri: Uri? = null
+        private set
+
     var lastBitmap: Bitmap? = null
     private var lastIsSystemInDarkMode = false
 
@@ -68,11 +71,13 @@ class BitmapProvider(
                 .listener(
                     onError = { _, _ ->
                         lastBitmap = null
+                        lastBitmapUri = null
                         onDone(bitmap)
                         listener?.invoke(lastBitmap)
                     },
                     onSuccess = { _, result ->
                         lastBitmap = (result.drawable as BitmapDrawable).bitmap
+                        lastBitmapUri = uri
                         onDone(bitmap)
                         listener?.invoke(lastBitmap)
                     }

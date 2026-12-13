@@ -42,6 +42,7 @@ const val artistScreenTabIndexKey = "artistScreenTabIndex"
 const val pauseSearchHistoryKey = "pauseSearchHistory"
 const val liveUpdatesEnabledKey = "liveUpdatesEnabled"
 const val liveUpdatePillStyleKey = "liveUpdatePillStyle"
+const val liveUpdateIconStyleKey = "liveUpdateIconStyle"
 
 inline fun <reified T : Enum<T>> SharedPreferences.getEnum(
     key: String,
