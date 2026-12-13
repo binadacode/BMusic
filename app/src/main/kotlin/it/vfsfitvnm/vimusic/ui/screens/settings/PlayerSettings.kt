@@ -3,6 +3,7 @@ package it.vfsfitvnm.vimusic.ui.screens.settings
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.media.audiofx.AudioEffect
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.ExperimentalAnimationApi
@@ -17,14 +18,25 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import it.vfsfitvnm.innertube.models.AudioCodec
+import it.vfsfitvnm.innertube.models.AudioQuality
 import it.vfsfitvnm.vimusic.LocalPlayerAwareWindowInsets
 import it.vfsfitvnm.vimusic.LocalPlayerServiceBinder
+import it.vfsfitvnm.vimusic.enums.LiveUpdatePillStyle
+import it.vfsfitvnm.vimusic.service.LiveUpdateHelper
 import it.vfsfitvnm.vimusic.ui.components.themed.Header
 import it.vfsfitvnm.vimusic.ui.styling.LocalAppearance
+import it.vfsfitvnm.vimusic.utils.audioCodecKey
+import it.vfsfitvnm.vimusic.utils.audioQualityKey
+import it.vfsfitvnm.vimusic.utils.isAtLeastAndroid16
 import it.vfsfitvnm.vimusic.utils.isAtLeastAndroid6
+import it.vfsfitvnm.vimusic.utils.liveUpdatePillStyleKey
+import it.vfsfitvnm.vimusic.utils.liveUpdatesEnabledKey
 import it.vfsfitvnm.vimusic.utils.persistentQueueKey
 import it.vfsfitvnm.vimusic.utils.rememberPreference
 import it.vfsfitvnm.vimusic.utils.resumePlaybackWhenDeviceConnectedKey
@@ -44,11 +56,24 @@ fun PlayerSettings() {
         resumePlaybackWhenDeviceConnectedKey,
         false
     )
+    var audioQuality by rememberPreference(audioQualityKey, AudioQuality.Highest)
+    var audioCodec by rememberPreference(audioCodecKey, AudioCodec.Auto)
     var skipSilence by rememberPreference(skipSilenceKey, false)
     var volumeNormalization by rememberPreference(volumeNormalizationKey, false)
+    var liveUpdatesEnabled by rememberPreference(liveUpdatesEnabledKey, true)
+    var liveUpdatePillStyle by rememberPreference(liveUpdatePillStyleKey, LiveUpdatePillStyle.Title)
+    var canPostLiveUpdates by remember {
+        mutableStateOf(LiveUpdateHelper.canPostPromotedNotifications(context))
+    }
 
     val activityResultLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
+
+    val liveUpdatesSettingsLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            canPostLiveUpdates = LiveUpdateHelper.canPostPromotedNotifications(context)
+            binder?.refreshLiveUpdate()
+        }
 
     Column(
         modifier = Modifier
@@ -85,9 +110,99 @@ fun PlayerSettings() {
             )
         }
 
+        if (isAtLeastAndroid16) {
+            SettingsGroupSpacer()
+
+            SettingsEntryGroupText(title = "LIVE UPDATES")
+
+            SwitchSettingEntry(
+                title = "Status bar Live Updates",
+                text = "Show an ongoing status bar pill with playback progress on Android 16+",
+                isChecked = liveUpdatesEnabled,
+                onCheckedChange = {
+                    liveUpdatesEnabled = it
+                }
+            )
+
+            EnumValueSelectorSettingsEntry(
+                title = "Status bar pill text",
+                selectedValue = liveUpdatePillStyle,
+                isEnabled = liveUpdatesEnabled,
+                onValueSelected = { liveUpdatePillStyle = it },
+                valueText = {
+                    when (it) {
+                        LiveUpdatePillStyle.Title -> "Song title (short)"
+                        LiveUpdatePillStyle.RemainingTime -> "Time remaining"
+                        LiveUpdatePillStyle.ElapsedTime -> "Elapsed time"
+                        LiveUpdatePillStyle.IconOnly -> "Icon only"
+                    }
+                }
+            )
+
+            SettingsEntry(
+                title = "System Live Updates permission",
+                text = if (canPostLiveUpdates) {
+                    "Allowed in system settings"
+                } else {
+                    "Tap to allow Live Updates in system settings"
+                },
+                onClick = {
+                    try {
+                        liveUpdatesSettingsLauncher.launch(
+                            LiveUpdateHelper.createPromotionSettingsIntent(context)
+                        )
+                    } catch (_: ActivityNotFoundException) {
+                        try {
+                            liveUpdatesSettingsLauncher.launch(
+                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                }
+                            )
+                        } catch (_: ActivityNotFoundException) {
+                            context.toast("Couldn't open Live Updates notification settings")
+                        }
+                    }
+                }
+            )
+
+            SettingsDescription(
+                text = "Live Updates appear as a pill in the status bar, on the lock screen, and at the top of the notification shade while music is playing."
+            )
+        }
+
         SettingsGroupSpacer()
 
         SettingsEntryGroupText(title = "AUDIO")
+
+        EnumValueSelectorSettingsEntry(
+            title = "Audio quality",
+            selectedValue = audioQuality,
+            onValueSelected = { audioQuality = it },
+            valueText = {
+                when (it) {
+                    AudioQuality.Highest -> "Highest (best available)"
+                    AudioQuality.Medium -> "Medium (balanced)"
+                    AudioQuality.Low -> "Low (data saver)"
+                }
+            }
+        )
+
+        EnumValueSelectorSettingsEntry(
+            title = "Preferred codec",
+            selectedValue = audioCodec,
+            onValueSelected = { audioCodec = it },
+            valueText = {
+                when (it) {
+                    AudioCodec.Auto -> "Auto (Opus 48 kHz preferred)"
+                    AudioCodec.Opus -> "Opus"
+                    AudioCodec.AAC -> "AAC"
+                }
+            }
+        )
+
+        SettingsDescription(
+            text = "Applies to uncached songs. Clear cached audio to re-fetch already cached tracks at the new quality."
+        )
 
         SwitchSettingEntry(
             title = "Skip silence",
@@ -100,7 +215,7 @@ fun PlayerSettings() {
 
         SwitchSettingEntry(
             title = "Loudness normalization",
-            text = "Adjust the volume to a fixed level",
+            text = "Normalize volume to -14 LUFS without dynamic compression",
             isChecked = volumeNormalization,
             onCheckedChange = {
                 volumeNormalization = it

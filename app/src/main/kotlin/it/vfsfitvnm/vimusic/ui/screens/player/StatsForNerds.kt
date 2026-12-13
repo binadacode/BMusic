@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheSpan
 import it.vfsfitvnm.innertube.Innertube
+import it.vfsfitvnm.innertube.models.AudioCodec
+import it.vfsfitvnm.innertube.models.AudioQuality
 import it.vfsfitvnm.innertube.models.bodies.PlayerBody
 import it.vfsfitvnm.innertube.requests.player
 import it.vfsfitvnm.vimusic.Database
@@ -36,8 +38,12 @@ import it.vfsfitvnm.vimusic.models.Format
 import it.vfsfitvnm.vimusic.ui.styling.LocalAppearance
 import it.vfsfitvnm.vimusic.ui.styling.onOverlay
 import it.vfsfitvnm.vimusic.ui.styling.overlay
+import it.vfsfitvnm.vimusic.utils.audioCodecKey
+import it.vfsfitvnm.vimusic.utils.audioQualityKey
 import it.vfsfitvnm.vimusic.utils.color
+import it.vfsfitvnm.vimusic.utils.getEnum
 import it.vfsfitvnm.vimusic.utils.medium
+import it.vfsfitvnm.vimusic.utils.preferences
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -75,8 +81,14 @@ fun StatsForNerds(
                     binder.player.currentMediaItem?.takeIf { it.mediaId == mediaId }?.let { mediaItem ->
                         withContext(Dispatchers.IO) {
                             delay(2000)
-                            Innertube.player(PlayerBody(videoId = mediaId))?.onSuccess { (response, _) ->
-                                response.streamingData?.highestQualityFormat?.let { format ->
+                            val audioQuality = context.preferences.getEnum(audioQualityKey, AudioQuality.Highest)
+                            val audioCodec = context.preferences.getEnum(audioCodecKey, AudioCodec.Auto)
+                            Innertube.player(
+                                body = PlayerBody(videoId = mediaId),
+                                audioQuality = audioQuality,
+                                audioCodec = audioCodec
+                            )?.onSuccess { (response, _, selectedFormat) ->
+                                (selectedFormat ?: response.streamingData?.bestAudioFormat(audioQuality, audioCodec))?.let { format ->
                                     Database.insert(mediaItem)
                                     Database.insert(
                                         Format(
@@ -84,7 +96,7 @@ fun StatsForNerds(
                                             itag = format.itag,
                                             mimeType = format.mimeType,
                                             bitrate = format.bitrate,
-                                            loudnessDb = response.playerConfig?.audioConfig?.normalizedLoudnessDb,
+                                            loudnessDb = response.effectiveLoudnessDb(format),
                                             contentLength = format.contentLength,
                                             lastModified = format.lastModified
                                         )
@@ -148,6 +160,10 @@ fun StatsForNerds(
                         style = typography.xs.medium.color(colorPalette.onOverlay)
                     )
                     BasicText(
+                        text = "Codec",
+                        style = typography.xs.medium.color(colorPalette.onOverlay)
+                    )
+                    BasicText(
                         text = "Bitrate",
                         style = typography.xs.medium.color(colorPalette.onOverlay)
                     )
@@ -173,6 +189,11 @@ fun StatsForNerds(
                     )
                     BasicText(
                         text = format?.itag?.toString() ?: "Unknown",
+                        maxLines = 1,
+                        style = typography.xs.medium.color(colorPalette.onOverlay)
+                    )
+                    BasicText(
+                        text = format?.mimeType?.let(::formatCodecLabel) ?: "Unknown",
                         maxLines = 1,
                         style = typography.xs.medium.color(colorPalette.onOverlay)
                     )
@@ -207,4 +228,13 @@ fun StatsForNerds(
             }
         }
     }
+}
+
+private fun formatCodecLabel(mimeType: String): String = when {
+    mimeType.contains("opus", ignoreCase = true) -> "Opus"
+    mimeType.contains("mp4a.40.5", ignoreCase = true) -> "HE-AAC"
+    mimeType.contains("mp4a", ignoreCase = true) || mimeType.contains("aac", ignoreCase = true) -> "AAC"
+    mimeType.contains("vorbis", ignoreCase = true) -> "Vorbis"
+    mimeType.contains("flac", ignoreCase = true) -> "FLAC"
+    else -> mimeType.substringAfter("codecs=\"", "").substringBefore("\"").ifBlank { mimeType }
 }

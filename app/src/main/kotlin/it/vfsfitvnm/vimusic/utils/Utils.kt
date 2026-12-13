@@ -118,3 +118,6 @@ inline val isAtLeastAndroid12
 
 inline val isAtLeastAndroid13
     get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+inline val isAtLeastAndroid16
+    get() = Build.VERSION.SDK_INT >= 36

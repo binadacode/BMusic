@@ -52,11 +52,14 @@ import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.RenderersFactory
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.analytics.PlaybackStats
 import androidx.media3.exoplayer.analytics.PlaybackStatsListener
+import androidx.media3.exoplayer.audio.AudioCapabilities
 import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink.DefaultAudioProcessorChain
@@ -69,7 +72,10 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.mkv.MatroskaExtractor
 import androidx.media3.extractor.mp4.FragmentedMp4Extractor
+import androidx.media3.extractor.mp4.Mp4Extractor
 import it.vfsfitvnm.innertube.Innertube
+import it.vfsfitvnm.innertube.models.AudioCodec
+import it.vfsfitvnm.innertube.models.AudioQuality
 import it.vfsfitvnm.innertube.models.NavigationEndpoint
 import it.vfsfitvnm.innertube.models.bodies.PlayerBody
 import it.vfsfitvnm.innertube.requests.player
@@ -77,6 +83,7 @@ import it.vfsfitvnm.vimusic.Database
 import it.vfsfitvnm.vimusic.MainActivity
 import it.vfsfitvnm.vimusic.R
 import it.vfsfitvnm.vimusic.enums.ExoPlayerDiskCacheMaxSize
+import it.vfsfitvnm.vimusic.enums.LiveUpdatePillStyle
 import it.vfsfitvnm.vimusic.models.Event
 import it.vfsfitvnm.vimusic.models.QueuedMediaItem
 import it.vfsfitvnm.vimusic.query
@@ -93,10 +100,13 @@ import it.vfsfitvnm.vimusic.utils.forceSeekToPrevious
 import it.vfsfitvnm.vimusic.utils.getEnum
 import it.vfsfitvnm.vimusic.utils.intent
 import it.vfsfitvnm.vimusic.utils.isAtLeastAndroid13
+import it.vfsfitvnm.vimusic.utils.isAtLeastAndroid16
 import it.vfsfitvnm.vimusic.utils.isAtLeastAndroid6
 import it.vfsfitvnm.vimusic.utils.isAtLeastAndroid8
 import it.vfsfitvnm.vimusic.utils.isInvincibilityEnabledKey
 import it.vfsfitvnm.vimusic.utils.isShowingThumbnailInLockscreenKey
+import it.vfsfitvnm.vimusic.utils.liveUpdatePillStyleKey
+import it.vfsfitvnm.vimusic.utils.liveUpdatesEnabledKey
 import it.vfsfitvnm.vimusic.utils.mediaItems
 import it.vfsfitvnm.vimusic.utils.persistentQueueKey
 import it.vfsfitvnm.vimusic.utils.preferences
@@ -106,7 +116,10 @@ import it.vfsfitvnm.vimusic.utils.shouldBePlaying
 import it.vfsfitvnm.vimusic.utils.skipSilenceKey
 import it.vfsfitvnm.vimusic.utils.timer
 import it.vfsfitvnm.vimusic.utils.trackLoopEnabledKey
+import it.vfsfitvnm.vimusic.utils.audioCodecKey
+import it.vfsfitvnm.vimusic.utils.audioQualityKey
 import it.vfsfitvnm.vimusic.utils.volumeNormalizationKey
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.system.exitProcess
 import kotlinx.coroutines.CoroutineScope
@@ -156,6 +169,25 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     private var isPersistentQueueEnabled = false
     private var isShowingThumbnailInLockscreen = true
     override var isInvincibilityEnabled = false
+
+    private var isLiveUpdatesEnabled = true
+    private var liveUpdatePillStyle = LiveUpdatePillStyle.Title
+    private var lastLiveUpdateMediaId: String? = null
+    private var lastLiveUpdateProgress: Int? = null
+
+    private val liveUpdateProgressRunnable = object : Runnable {
+        override fun run() {
+            if (player.isPlaying) {
+                updateLiveUpdateNotification(force = false)
+            }
+        }
+    }
+
+    @Volatile
+    private var audioQuality = AudioQuality.Highest
+
+    @Volatile
+    private var audioCodec = AudioCodec.Auto
 
     private var audioManager: AudioManager? = null
     private var audioDeviceCallback: AudioDeviceCallback? = null
@@ -219,6 +251,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         isInvincibilityEnabled = preferences.getBoolean(isInvincibilityEnabledKey, false)
         isShowingThumbnailInLockscreen =
             preferences.getBoolean(isShowingThumbnailInLockscreenKey, false)
+        isLiveUpdatesEnabled = preferences.getBoolean(liveUpdatesEnabledKey, true)
+        liveUpdatePillStyle = preferences.getEnum(liveUpdatePillStyleKey, LiveUpdatePillStyle.Title)
+        audioQuality = preferences.getEnum(audioQualityKey, AudioQuality.Highest)
+        audioCodec = preferences.getEnum(audioCodecKey, AudioCodec.Auto)
 
         val cacheEvictor = when (val size =
             preferences.getEnum(exoPlayerDiskCacheMaxSizeKey, ExoPlayerDiskCacheMaxSize.`2GB`)) {
@@ -245,6 +281,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         cache = SimpleCache(directory, cacheEvictor, StandaloneDatabaseProvider(this))
 
         player = ExoPlayer.Builder(this, createRendersFactory(), createMediaSourceFactory())
+            .setLoadControl(createLoadControl())
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .setAudioAttributes(
@@ -301,6 +338,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         preferences.unregisterOnSharedPreferenceChangeListener(this)
 
+        cancelLiveUpdateNotification()
+
         player.removeListener(this)
         player.stop()
         player.release()
@@ -311,7 +350,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         mediaSession.release()
         cache.release()
 
-        loudnessEnhancer?.release()
+        releaseLoudnessEnhancer()
 
         super.onDestroy()
     }
@@ -323,6 +362,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     override fun onConfigurationChanged(newConfig: Configuration) {
         if (bitmapProvider.setDefaultBitmap() && player.currentMediaItem != null) {
             notificationManager?.notify(NotificationId, notification())
+            if (player.shouldBePlaying) {
+                updateLiveUpdateNotification(force = true)
+            }
         }
         super.onConfigurationChanged(newConfig)
     }
@@ -371,6 +413,12 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) {
             updateMediaSessionQueue(player.currentTimeline)
+        }
+
+        if (mediaItem == null) {
+            cancelLiveUpdateNotification()
+        } else if (player.shouldBePlaying) {
+            updateLiveUpdateNotification(force = true)
         }
     }
 
@@ -491,28 +539,57 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
     private fun maybeNormalizeVolume() {
         if (!preferences.getBoolean(volumeNormalizationKey, false)) {
-            loudnessEnhancer?.enabled = false
-            loudnessEnhancer?.release()
-            loudnessEnhancer = null
+            releaseLoudnessEnhancer()
             volumeNormalizationJob?.cancel()
             player.volume = 1f
             return
-        }
-
-        if (loudnessEnhancer == null) {
-            loudnessEnhancer = LoudnessEnhancer(player.audioSessionId)
         }
 
         player.currentMediaItem?.mediaId?.let { songId ->
             volumeNormalizationJob?.cancel()
             volumeNormalizationJob = coroutineScope.launch(Dispatchers.Main) {
                 Database.loudnessDb(songId).cancellable().collectLatest { loudnessDb ->
-                    try {
-                        loudnessEnhancer?.setTargetGain(-((loudnessDb ?: 0f) * 100).toInt() + 500)
-                        loudnessEnhancer?.enabled = true
-                    } catch (_: Exception) { }
+                    applyLoudnessNormalization(loudnessDb)
                 }
             }
+        }
+    }
+
+    private fun applyLoudnessNormalization(loudnessDb: Float?) {
+        if (loudnessDb == null || !loudnessDb.isFinite()) {
+            player.volume = 1f
+            releaseLoudnessEnhancer()
+            return
+        }
+
+        // YouTube loudnessDb is relative to -14 LUFS:
+        // positive = louder than -14 LUFS (attenuate cleanly via linear volume without compression),
+        // negative = quieter than -14 LUFS (apply gentle, capped positive gain).
+        val gainDb = (-loudnessDb).coerceIn(-20f, 6f)
+        if (gainDb <= 0f) {
+            player.volume = 10f.pow(gainDb / 20f).coerceIn(0.05f, 1f)
+            releaseLoudnessEnhancer()
+        } else {
+            player.volume = 1f
+            try {
+                val enhancer = loudnessEnhancer ?: LoudnessEnhancer(player.audioSessionId).also {
+                    loudnessEnhancer = it
+                }
+                enhancer.setTargetGain((gainDb * 100f).roundToInt().coerceIn(0, 600))
+                enhancer.enabled = true
+            } catch (_: Exception) {
+                releaseLoudnessEnhancer()
+            }
+        }
+    }
+
+    private fun releaseLoudnessEnhancer() {
+        try {
+            loudnessEnhancer?.enabled = false
+            loudnessEnhancer?.release()
+        } catch (_: Exception) {
+        } finally {
+            loudnessEnhancer = null
         }
     }
 
@@ -628,6 +705,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 stopForeground(false)
                 sendCloseEqualizerIntent()
                 notificationManager?.cancel(NotificationId)
+                cancelLiveUpdateNotification()
                 return
             }
 
@@ -646,6 +724,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 }
                 notificationManager?.notify(NotificationId, notification)
             }
+
+            updateLiveUpdateNotification(force = true)
+        } else if (events.contains(Player.EVENT_MEDIA_METADATA_CHANGED) && player.shouldBePlaying) {
+            updateLiveUpdateNotification(force = true)
         }
     }
 
@@ -656,6 +738,16 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
             volumeNormalizationKey -> maybeNormalizeVolume()
 
+            audioQualityKey -> {
+                audioQuality = sharedPreferences.getEnum(key, AudioQuality.Highest)
+                clearStreamSources()
+            }
+
+            audioCodecKey -> {
+                audioCodec = sharedPreferences.getEnum(key, AudioCodec.Auto)
+                clearStreamSources()
+            }
+
             resumePlaybackWhenDeviceConnectedKey -> maybeResumePlaybackWhenDeviceConnected()
 
             isInvincibilityEnabledKey -> isInvincibilityEnabled =
@@ -665,6 +757,16 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             isShowingThumbnailInLockscreenKey -> {
                 isShowingThumbnailInLockscreen = sharedPreferences.getBoolean(key, true)
                 maybeShowSongCoverInLockScreen()
+            }
+
+            liveUpdatesEnabledKey -> {
+                isLiveUpdatesEnabled = sharedPreferences.getBoolean(key, true)
+                updateLiveUpdateNotification(force = true)
+            }
+
+            liveUpdatePillStyleKey -> {
+                liveUpdatePillStyle = sharedPreferences.getEnum(key, LiveUpdatePillStyle.Title)
+                updateLiveUpdateNotification(force = true)
             }
 
             trackLoopEnabledKey, queueLoopEnabledKey -> {
@@ -726,9 +828,86 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         bitmapProvider.load(mediaMetadata.artworkUri) { bitmap ->
             maybeShowSongCoverInLockScreen()
             notificationManager?.notify(NotificationId, builder.setLargeIcon(bitmap).build())
+            if (player.shouldBePlaying) {
+                updateLiveUpdateNotification(force = true, artwork = bitmap)
+            }
         }
 
         return builder.build()
+    }
+
+    private fun updateLiveUpdateNotification(force: Boolean = false, artwork: Bitmap? = null) {
+        if (!isAtLeastAndroid16 || !isLiveUpdatesEnabled) {
+            cancelLiveUpdateNotification()
+            return
+        }
+
+        val currentMediaItem = player.currentMediaItem
+        if (currentMediaItem == null || !player.shouldBePlaying) {
+            cancelLiveUpdateNotification()
+            return
+        }
+
+        if (!LiveUpdateHelper.canPostPromotedNotifications(this)) {
+            cancelLiveUpdateNotification()
+            return
+        }
+
+        val durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
+        val positionMs = player.currentPosition.coerceAtLeast(0L)
+        val progress = LiveUpdateHelper.computeProgress(positionMs, durationMs)
+        val mediaId = currentMediaItem.mediaId
+
+        if (!force && mediaId == lastLiveUpdateMediaId && progress == lastLiveUpdateProgress) {
+            scheduleLiveUpdateProgressTick(durationMs)
+            return
+        }
+
+        lastLiveUpdateMediaId = mediaId
+        lastLiveUpdateProgress = progress
+
+        val mediaMetadata = player.mediaMetadata
+        val sleepTimerText = timerJob?.millisLeft?.value?.takeIf { it > 0L }?.let { millisLeft ->
+            "Sleep timer: ${DateUtils.formatElapsedTime(millisLeft / 1000).removePrefix("0")}"
+        }
+
+        val liveNotification = LiveUpdateHelper.buildPlaybackLiveUpdate(
+            context = applicationContext,
+            channelId = LiveUpdateNotificationChannelId,
+            title = mediaMetadata.title,
+            artist = mediaMetadata.artist,
+            subText = sleepTimerText ?: mediaMetadata.albumTitle,
+            artwork = artwork ?: bitmapProvider.bitmap,
+            positionMs = positionMs,
+            durationMs = durationMs,
+            pillStyle = liveUpdatePillStyle,
+            contentIntent = activityPendingIntent<MainActivity>(
+                requestCode = LiveUpdateNotificationId,
+                flags = PendingIntent.FLAG_UPDATE_CURRENT
+            ) {
+                putExtra("expandPlayerBottomSheet", true)
+            },
+            prevIntent = Action.previous.pendingIntent,
+            pauseIntent = Action.pause.pendingIntent,
+            nextIntent = Action.next.pendingIntent
+        )
+
+        notificationManager?.notify(LiveUpdateNotificationId, liveNotification)
+        scheduleLiveUpdateProgressTick(durationMs)
+    }
+
+    private fun scheduleLiveUpdateProgressTick(durationMs: Long) {
+        handler.removeCallbacks(liveUpdateProgressRunnable)
+        if (player.isPlaying && durationMs > 0L) {
+            handler.postDelayed(liveUpdateProgressRunnable, LiveUpdateProgressIntervalMs)
+        }
+    }
+
+    private fun cancelLiveUpdateNotification() {
+        handler.removeCallbacks(liveUpdateProgressRunnable)
+        lastLiveUpdateMediaId = null
+        lastLiveUpdateProgress = null
+        notificationManager?.cancel(LiveUpdateNotificationId)
     }
 
     private fun createNotificationChannel() {
@@ -757,6 +936,20 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                         SleepTimerNotificationChannelId,
                         "Sleep timer",
                         NotificationManager.IMPORTANCE_LOW
+                    ).apply {
+                        setSound(null, null)
+                        enableLights(false)
+                        enableVibration(false)
+                    }
+                )
+            }
+
+            if (isAtLeastAndroid16 && getNotificationChannel(LiveUpdateNotificationChannelId) == null) {
+                createNotificationChannel(
+                    NotificationChannel(
+                        LiveUpdateNotificationChannelId,
+                        "Live Updates",
+                        NotificationManager.IMPORTANCE_DEFAULT
                     ).apply {
                         setSound(null, null)
                         enableLights(false)
@@ -802,15 +995,24 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 if (cachedSource != null) {
                     dataSpec.withStreamSource(cachedSource)
                 } else {
+                    val requestedQuality = audioQuality
+                    val requestedCodec = audioCodec
                     val urlResult = runBlocking(Dispatchers.IO) {
-                        Innertube.player(PlayerBody(videoId = videoId))
-                    }?.mapCatching { (body, context) ->
+                        Innertube.player(
+                            body = PlayerBody(videoId = videoId),
+                            audioQuality = requestedQuality,
+                            audioCodec = requestedCodec
+                        )
+                    }?.mapCatching { (body, context, selectedFormat) ->
                         if (body.videoDetails?.videoId != videoId) {
                             throw VideoIdMismatchException()
                         }
 
                         when (val status = body.playabilityStatus?.status) {
-                            "OK" -> body.streamingData?.highestQualityFormat?.let { format ->
+                            "OK" -> (selectedFormat ?: body.streamingData?.bestAudioFormat(
+                                requestedQuality,
+                                requestedCodec
+                            ))?.let { format ->
                                 val mediaItem = runBlocking(Dispatchers.Main) {
                                     player.findNextMediaItemById(videoId)
                                 }
@@ -836,7 +1038,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                                             itag = format.itag,
                                             mimeType = format.mimeType,
                                             bitrate = format.bitrate,
-                                            loudnessDb = body.playerConfig?.audioConfig?.normalizedLoudnessDb,
+                                            loudnessDb = body.effectiveLoudnessDb(format),
                                             contentLength = format.contentLength,
                                             lastModified = format.lastModified
                                         )
@@ -883,15 +1085,28 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         return DefaultMediaSourceFactory(createDataSourceFactory(), createExtractorsFactory())
     }
 
+    private fun createLoadControl(): LoadControl {
+        return DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                30_000,
+                120_000,
+                1_500,
+                3_000
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+    }
+
     private fun createExtractorsFactory(): ExtractorsFactory {
         return ExtractorsFactory {
-            arrayOf(MatroskaExtractor(), FragmentedMp4Extractor())
+            arrayOf(MatroskaExtractor(), FragmentedMp4Extractor(), Mp4Extractor())
         }
     }
 
     private fun createRendersFactory(): RenderersFactory {
         val audioSink = DefaultAudioSink.Builder()
-            .setEnableFloatOutput(false)
+            .setAudioCapabilities(AudioCapabilities.getCapabilities(this))
+            .setEnableFloatOutput(true)
             .setEnableAudioTrackPlaybackParams(false)
             .setOffloadMode(DefaultAudioSink.OFFLOAD_MODE_DISABLED)
             .setAudioProcessorChain(
@@ -957,11 +1172,21 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 stopSelf()
                 exitProcess(0)
             }
+            if (player.shouldBePlaying) {
+                updateLiveUpdateNotification(force = true)
+            }
         }
 
         fun cancelSleepTimer() {
             timerJob?.cancel()
             timerJob = null
+            if (player.shouldBePlaying) {
+                updateLiveUpdateNotification(force = true)
+            }
+        }
+
+        fun refreshLiveUpdate() {
+            updateLiveUpdateNotification(force = true)
         }
 
         fun setupRadio(endpoint: NavigationEndpoint.Endpoint.Watch?) =
@@ -1058,5 +1283,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         const val SleepTimerNotificationId = 1002
         const val SleepTimerNotificationChannelId = "sleep_timer_channel_id"
+
+        const val LiveUpdateNotificationId = 1003
+        const val LiveUpdateNotificationChannelId = "live_updates_channel_id"
+        const val LiveUpdateProgressIntervalMs = 3_000L
     }
 }

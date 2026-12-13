@@ -13,6 +13,8 @@ import io.ktor.http.isSuccess
 import io.ktor.http.path
 import io.ktor.utils.io.CancellationException
 import it.vfsfitvnm.innertube.Innertube
+import it.vfsfitvnm.innertube.models.AudioCodec
+import it.vfsfitvnm.innertube.models.AudioQuality
 import it.vfsfitvnm.innertube.models.Context
 import it.vfsfitvnm.innertube.models.PlayerResponse
 import it.vfsfitvnm.innertube.models.bodies.PlayerBody
@@ -121,9 +123,19 @@ private suspend fun probeStreamUrl(
     false
 }
 
-suspend fun Innertube.player(body: PlayerBody) = runCatchingNonCancellable {
-    var rejected: Pair<PlayerResponse, Context>? = null
-    var deadUrl: Pair<PlayerResponse, Context>? = null
+data class PlayerStream(
+    val response: PlayerResponse,
+    val context: Context,
+    val format: PlayerResponse.StreamingData.AdaptiveFormat?
+)
+
+suspend fun Innertube.player(
+    body: PlayerBody,
+    audioQuality: AudioQuality = AudioQuality.Highest,
+    audioCodec: AudioCodec = AudioCodec.Auto
+) = runCatchingNonCancellable {
+    var rejected: PlayerStream? = null
+    var deadUrl: PlayerStream? = null
     var failure: Exception? = null
 
     for (context in playerContexts) {
@@ -149,18 +161,26 @@ suspend fun Innertube.player(body: PlayerBody) = runCatchingNonCancellable {
                 null
             } ?: continue
 
-            val format = response.streamingData?.highestQualityFormat
-            val url = format?.url
-            if (response.playabilityStatus?.status == "OK" && url != null) {
+            val candidates = response.streamingData
+                ?.rankedAudioFormats(audioQuality, audioCodec)
+                .orEmpty()
+
+            if (response.playabilityStatus?.status == "OK" && candidates.isNotEmpty()) {
                 // Some IPs/videos/stale visitorData get URLs that are rejected by
-                // googlevideo (403) right away or after 1 MiB. Probe before returning;
-                // for VISIONOS, retry with fresh visitorData if the probe fails.
-                if (probeStreamUrl(url, effectiveContext.client.userAgent, format.contentLength)) {
-                    return@runCatchingNonCancellable response to effectiveContext
+                // googlevideo (403) right away or after 1 MiB. Probe top ranked formats
+                // in quality order before returning; for VISIONOS, retry with fresh
+                // visitorData if probing fails.
+                for (format in candidates.take(3)) {
+                    val url = format.url ?: continue
+                    if (probeStreamUrl(url, effectiveContext.client.userAgent, format.contentLength)) {
+                        return@runCatchingNonCancellable PlayerStream(response, effectiveContext, format)
+                    }
                 }
-                if (deadUrl == null) deadUrl = response to effectiveContext
+                if (deadUrl == null) {
+                    deadUrl = PlayerStream(response, effectiveContext, candidates.first())
+                }
             } else if (rejected == null) {
-                rejected = response to effectiveContext
+                rejected = PlayerStream(response, effectiveContext, candidates.firstOrNull())
             }
         }
     }

@@ -30,6 +30,8 @@ const val trackLoopEnabledKey = "trackLoopEnabled"
 const val queueLoopEnabledKey = "queueLoopEnabled"
 const val skipSilenceKey = "skipSilence"
 const val volumeNormalizationKey = "volumeNormalization"
+const val audioQualityKey = "audioQuality"
+const val audioCodecKey = "audioCodec"
 const val resumePlaybackWhenDeviceConnectedKey = "resumePlaybackWhenDeviceConnected"
 const val persistentQueueKey = "persistentQueue"
 const val isShowingSynchronizedLyricsKey = "isShowingSynchronizedLyrics"
@@ -38,6 +40,8 @@ const val homeScreenTabIndexKey = "homeScreenTabIndex"
 const val searchResultScreenTabIndexKey = "searchResultScreenTabIndex"
 const val artistScreenTabIndexKey = "artistScreenTabIndex"
 const val pauseSearchHistoryKey = "pauseSearchHistory"
+const val liveUpdatesEnabledKey = "liveUpdatesEnabled"
+const val liveUpdatePillStyleKey = "liveUpdatePillStyle"
 
 inline fun <reified T : Enum<T>> SharedPreferences.getEnum(
     key: String,
