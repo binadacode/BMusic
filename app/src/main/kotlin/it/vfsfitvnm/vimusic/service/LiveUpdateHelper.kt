@@ -15,6 +15,10 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.Icon
 import android.os.Bundle
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.format.DateUtils
+import android.text.style.ForegroundColorSpan
 import android.util.Log
 import androidx.core.content.getSystemService
 import androidx.palette.graphics.Palette
@@ -36,6 +40,11 @@ object LiveUpdateHelper {
     const val MAX_SHORT_CRITICAL_TEXT_LENGTH = 5
     const val TICKER_WINDOW_LENGTH = 5
     const val PROGRESS_RING_STEPS = 24
+    const val PILL_BACKGROUND_COLOR = Color.BLACK
+    const val LIVE_DOT_PLAYING_COLOR = 0xFF34D399.toInt()
+    const val LIVE_DOT_PAUSED_COLOR = 0xFF8E8E93.toInt()
+
+    private const val PAUSED_WAVEFORM_TEXT = "Paused"
 
     private val whitespaceRegex = Regex("\\s+")
 
@@ -47,13 +56,12 @@ object LiveUpdateHelper {
     )
 
     private val waveformFrames = arrayOf(
-        "·|·|·",
-        "·|‖|·",
-        "·‖|‖·",
-        "·|‖|·"
+        "·ılıl·",
+        "·lılı·"
     )
 
-    private val progressRingIcons = arrayOfNulls<Icon>(PROGRESS_RING_STEPS + 1)
+    private val progressRingPlayingIcons = arrayOfNulls<Icon>(PROGRESS_RING_STEPS + 1)
+    private val progressRingPausedIcons = arrayOfNulls<Icon>(PROGRESS_RING_STEPS + 1)
 
     private val setRequestPromotedOngoingMethod: Method? by lazy {
         runCatching {
@@ -174,8 +182,79 @@ object LiveUpdateHelper {
         return result.toString().trim().ifEmpty { formatShortCriticalText(cleaned) }
     }
 
-    fun formatWaveformText(step: Int): String =
-        waveformFrames[positiveMod(step, waveformFrames.size)]
+    fun formatWaveformText(step: Int, isPlaying: Boolean = true): String =
+        if (isPlaying) {
+            waveformFrames[positiveMod(step, waveformFrames.size)]
+        } else {
+            PAUSED_WAVEFORM_TEXT
+        }
+
+    fun formatLiveArtistText(artist: CharSequence?, isPlaying: Boolean): CharSequence {
+        val safeArtist = artist?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: if (isPlaying) "Now playing" else "Paused"
+        val dotColor = if (isPlaying) LIVE_DOT_PLAYING_COLOR else LIVE_DOT_PAUSED_COLOR
+        return SpannableString("● $safeArtist").apply {
+            setSpan(
+                ForegroundColorSpan(dotColor),
+                0,
+                1,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
+    }
+
+    private fun formatCompactDuration(millis: Long): String {
+        val seconds = (millis.coerceAtLeast(0L) / 1000L)
+        return DateUtils.formatElapsedTime(seconds).removePrefix("0")
+    }
+
+    fun createLargeArtworkBitmap(source: Bitmap): Bitmap? {
+        if (source.isRecycled || source.width <= 0 || source.height <= 0) return null
+
+        val size = 160
+        val minSide = minOf(source.width, source.height)
+        val cropX = (source.width - minSide) / 2
+        val cropY = (source.height - minSide) / 2
+
+        val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val radius = size * 0.25f
+
+        val clipPath = Path().apply {
+            addRoundRect(
+                RectF(0f, 0f, size.toFloat(), size.toFloat()),
+                radius,
+                radius,
+                Path.Direction.CW
+            )
+        }
+        canvas.save()
+        canvas.clipPath(clipPath)
+        canvas.drawColor(0xFF18181B.toInt())
+        canvas.drawBitmap(
+            source,
+            Rect(cropX, cropY, cropX + minSide, cropY + minSide),
+            Rect(0, 0, size, size),
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        )
+        canvas.restore()
+
+        val borderStroke = 4f
+        val halfStroke = borderStroke / 2f
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = borderStroke
+            color = Color.argb(32, 255, 255, 255)
+        }
+        canvas.drawRoundRect(
+            RectF(halfStroke, halfStroke, size - halfStroke, size - halfStroke),
+            (radius - halfStroke).coerceAtLeast(0f),
+            (radius - halfStroke).coerceAtLeast(0f),
+            borderPaint
+        )
+
+        return output
+    }
 
     @SuppressLint("NewApi")
     fun createThumbnailIcon(source: Bitmap): Icon? {
@@ -188,7 +267,7 @@ object LiveUpdateHelper {
 
         val square = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(square)
-        val radius = size * 0.22f
+        val radius = size * 0.25f
         val clipPath = Path().apply {
             addRoundRect(
                 RectF(0f, 0f, size.toFloat(), size.toFloat()),
@@ -303,9 +382,10 @@ object LiveUpdateHelper {
     }
 
     @SuppressLint("NewApi")
-    private fun getProgressRingIcon(step: Int): Icon {
+    private fun getProgressRingIcon(step: Int, isPlaying: Boolean = true): Icon {
         val clamped = step.coerceIn(0, PROGRESS_RING_STEPS)
-        progressRingIcons[clamped]?.let { return it }
+        val cache = if (isPlaying) progressRingPlayingIcons else progressRingPausedIcons
+        cache[clamped]?.let { return it }
 
         val size = 72
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -318,7 +398,7 @@ object LiveUpdateHelper {
         val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             this.strokeWidth = strokeWidth
-            color = Color.argb(85, 255, 255, 255)
+            color = Color.argb(if (isPlaying) 85 else 55, 255, 255, 255)
         }
         canvas.drawOval(bounds, trackPaint)
 
@@ -328,27 +408,32 @@ object LiveUpdateHelper {
                 style = Paint.Style.STROKE
                 this.strokeWidth = strokeWidth
                 strokeCap = Paint.Cap.ROUND
-                color = Color.WHITE
+                color = if (isPlaying) Color.WHITE else Color.argb(145, 255, 255, 255)
             }
             canvas.drawArc(bounds, -90f, sweep, false, progressPaint)
         }
 
-        val playPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val glyphPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = Color.WHITE
+            color = if (isPlaying) Color.WHITE else Color.argb(175, 255, 255, 255)
         }
         val cx = size / 2f
         val cy = size / 2f
-        val playPath = Path().apply {
-            moveTo(cx - 7f, cy - 10f)
-            lineTo(cx + 11f, cy)
-            lineTo(cx - 7f, cy + 10f)
-            close()
+        if (isPlaying) {
+            val playPath = Path().apply {
+                moveTo(cx - 7f, cy - 10f)
+                lineTo(cx + 11f, cy)
+                lineTo(cx - 7f, cy + 10f)
+                close()
+            }
+            canvas.drawPath(playPath, glyphPaint)
+        } else {
+            canvas.drawRoundRect(RectF(cx - 8f, cy - 9.5f, cx - 2.5f, cy + 9.5f), 2.5f, 2.5f, glyphPaint)
+            canvas.drawRoundRect(RectF(cx + 2.5f, cy - 9.5f, cx + 8f, cy + 9.5f), 2.5f, 2.5f, glyphPaint)
         }
-        canvas.drawPath(playPath, playPaint)
 
         return Icon.createWithBitmap(bitmap).also {
-            progressRingIcons[clamped] = it
+            cache[clamped] = it
         }
     }
 
@@ -364,18 +449,21 @@ object LiveUpdateHelper {
         pillStyle: LiveUpdatePillStyle,
         iconStyle: LiveUpdateIconStyle,
         animationStep: Int,
+        isPlaying: Boolean = true,
         artwork: Bitmap? = null,
         thumbnailIcon: Icon? = null,
-        accentColor: Int? = null,
+        accentColor: Int? = PILL_BACKGROUND_COLOR,
         contentIntent: PendingIntent,
+        playPauseIntent: PendingIntent? = null,
+        dismissIntent: PendingIntent? = null,
         nowMs: Long = System.currentTimeMillis()
     ): Notification {
         val safeTitle = title?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: "ViMusic"
-        val safeArtist = artist?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: "Now playing"
+        val formattedArtist = formatLiveArtistText(artist, isPlaying)
 
         val builder = Notification.Builder(context, channelId)
             .setContentTitle(safeTitle)
-            .setContentText(safeArtist)
+            .setContentText(formattedArtist)
             .setOngoing(true)
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
@@ -384,7 +472,7 @@ object LiveUpdateHelper {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(contentIntent)
 
-        accentColor?.let(builder::setColor)
+        (accentColor ?: PILL_BACKGROUND_COLOR).let(builder::setColor)
         artwork?.takeIf { !it.isRecycled }?.let(builder::setLargeIcon)
 
         when (iconStyle) {
@@ -397,13 +485,17 @@ object LiveUpdateHelper {
             }
 
             LiveUpdateIconStyle.Equalizer -> {
-                val frame = equalizerFrames[positiveMod(animationStep, equalizerFrames.size)]
+                val frame = if (isPlaying) {
+                    equalizerFrames[positiveMod(animationStep, equalizerFrames.size)]
+                } else {
+                    R.drawable.live_eq_paused
+                }
                 builder.setSmallIcon(frame)
             }
 
             LiveUpdateIconStyle.ProgressRing -> {
                 val ringStep = computeProgressRingStep(positionMs, durationMs)
-                builder.setSmallIcon(getProgressRingIcon(ringStep))
+                builder.setSmallIcon(getProgressRingIcon(ringStep, isPlaying))
             }
 
             LiveUpdateIconStyle.MusicNote -> {
@@ -423,40 +515,59 @@ object LiveUpdateHelper {
             LiveUpdatePillStyle.RemainingTime -> {
                 if (durationMs > 0L) {
                     val remainingMs = (durationMs - positionMs.coerceAtLeast(0L)).coerceAtLeast(1_000L)
-                    builder
-                        .setWhen(nowMs + remainingMs)
-                        .setShowWhen(true)
-                        .setUsesChronometer(true)
-                        .setChronometerCountDown(true)
+                    if (isPlaying) {
+                        builder
+                            .setWhen(nowMs + remainingMs)
+                            .setShowWhen(true)
+                            .setUsesChronometer(true)
+                            .setChronometerCountDown(true)
+                    } else {
+                        builder
+                            .setShowWhen(false)
+                            .setUsesChronometer(false)
+                        applyShortCriticalText(builder, formatCompactDuration(remainingMs))
+                    }
                 } else {
                     builder.setShowWhen(false)
-                    applyShortCriticalText(builder, formatWaveformText(animationStep))
+                    applyShortCriticalText(builder, formatWaveformText(animationStep, isPlaying))
                 }
             }
 
             LiveUpdatePillStyle.TitleTicker -> {
                 builder.setShowWhen(false)
-                applyShortCriticalText(builder, formatTitleTicker(safeTitle, animationStep))
+                val tickerText = if (isPlaying) {
+                    formatTitleTicker(safeTitle, animationStep)
+                } else {
+                    formatShortCriticalText(safeTitle)
+                }
+                applyShortCriticalText(builder, tickerText)
             }
 
             LiveUpdatePillStyle.Waveform -> {
                 builder.setShowWhen(false)
-                applyShortCriticalText(builder, formatWaveformText(animationStep))
+                applyShortCriticalText(builder, formatWaveformText(animationStep, isPlaying))
             }
 
             LiveUpdatePillStyle.ProgressPercent -> {
                 builder.setShowWhen(false)
                 val percent = computeProgressPercent(positionMs, durationMs)
-                val text = if (percent != null) "$percent%" else formatWaveformText(animationStep)
+                val text = if (percent != null) "$percent%" else formatWaveformText(animationStep, isPlaying)
                 applyShortCriticalText(builder, text)
             }
 
             LiveUpdatePillStyle.ElapsedTime -> {
-                builder
-                    .setWhen((nowMs - positionMs.coerceAtLeast(0L)).coerceAtLeast(0L))
-                    .setShowWhen(true)
-                    .setUsesChronometer(true)
-                    .setChronometerCountDown(false)
+                if (isPlaying) {
+                    builder
+                        .setWhen((nowMs - positionMs.coerceAtLeast(0L)).coerceAtLeast(0L))
+                        .setShowWhen(true)
+                        .setUsesChronometer(true)
+                        .setChronometerCountDown(false)
+                } else {
+                    builder
+                        .setShowWhen(false)
+                        .setUsesChronometer(false)
+                    applyShortCriticalText(builder, formatCompactDuration(positionMs))
+                }
             }
 
             LiveUpdatePillStyle.Title -> {
@@ -468,6 +579,30 @@ object LiveUpdateHelper {
                 builder.setShowWhen(false)
                 applyShortCriticalText(builder, "")
             }
+        }
+
+        if (playPauseIntent != null) {
+            val actionIcon = Icon.createWithResource(
+                context,
+                if (isPlaying) R.drawable.pause else R.drawable.play
+            )
+            builder.addAction(
+                Notification.Action.Builder(
+                    actionIcon,
+                    if (isPlaying) "Pause" else "Resume",
+                    playPauseIntent
+                ).build()
+            )
+        }
+
+        if (!isPlaying && dismissIntent != null) {
+            builder.addAction(
+                Notification.Action.Builder(
+                    Icon.createWithResource(context, R.drawable.close),
+                    "Dismiss",
+                    dismissIntent
+                ).build()
+            )
         }
 
         builder.addExtras(

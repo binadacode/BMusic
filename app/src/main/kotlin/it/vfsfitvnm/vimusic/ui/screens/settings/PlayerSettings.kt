@@ -156,7 +156,7 @@ fun PlayerSettings() {
                 onValueSelected = { liveUpdatePillStyle = it },
                 valueText = {
                     when (it) {
-                        LiveUpdatePillStyle.Waveform -> "Animated waveform (·|‖|·)"
+                        LiveUpdatePillStyle.Waveform -> "Animated waveform (·ılıl·)"
                         LiveUpdatePillStyle.TitleTicker -> "Scrolling song title"
                         LiveUpdatePillStyle.ProgressPercent -> "Track progress (%)"
                         LiveUpdatePillStyle.Title -> "Short song title"

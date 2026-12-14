@@ -71,7 +71,6 @@ import androidx.media3.exoplayer.audio.SonicAudioProcessor
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
-import androidx.palette.graphics.Palette
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.mkv.MatroskaExtractor
 import androidx.media3.extractor.mp4.FragmentedMp4Extractor
@@ -182,13 +181,23 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     private var liveUpdateAnimationStep = 0
     private var lastLiveUpdateMediaId: String? = null
     private var lastLiveUpdateProgressKey: Int? = null
+    private var lastLiveUpdateIsPlaying: Boolean? = null
+    private var hasLiveUpdatePlayedInSession = false
+    private var isLiveUpdateDismissedWhilePaused = false
     private var liveUpdateArtworkUri: Uri? = null
     private var liveUpdateArtworkBitmap: Bitmap? = null
+    private var liveUpdateRoundedArtwork: Bitmap? = null
     private var liveUpdateThumbnailIcon: Icon? = null
-    private var liveUpdateAccentColor: Int? = null
     private var liveUpdateArtworkJob: Job? = null
     private var powerManager: PowerManager? = null
     private var screenStateReceiver: BroadcastReceiver? = null
+
+    private val liveUpdatePausedTimeoutRunnable = Runnable {
+        if (!player.shouldBePlaying) {
+            isLiveUpdateDismissedWhilePaused = true
+            cancelLiveUpdateNotification()
+        }
+    }
 
     private val liveUpdateTickRunnable = object : Runnable {
         override fun run() {
@@ -343,13 +352,17 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         mediaSession.setPlaybackState(stateBuilder.build())
         mediaSession.isActive = true
 
-        notificationActionReceiver = NotificationActionReceiver(player)
+        notificationActionReceiver = NotificationActionReceiver(player) {
+            isLiveUpdateDismissedWhilePaused = true
+            cancelLiveUpdateNotification()
+        }
 
         val filter = IntentFilter().apply {
             addAction(Action.play.value)
             addAction(Action.pause.value)
             addAction(Action.next.value)
             addAction(Action.previous.value)
+            addAction(Action.dismissLiveUpdate.value)
         }
 
         registerReceiver(notificationActionReceiver, filter)
@@ -485,8 +498,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
 
         if (mediaItem == null) {
+            hasLiveUpdatePlayedInSession = false
+            isLiveUpdateDismissedWhilePaused = false
             cancelLiveUpdateNotification()
-        } else if (player.shouldBePlaying) {
+        } else if (player.shouldBePlaying || (hasLiveUpdatePlayedInSession && !isLiveUpdateDismissedWhilePaused)) {
             liveUpdateAnimationStep = 0
             updateLiveUpdateNotification(force = true)
         }
@@ -924,8 +939,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         liveUpdateArtworkJob = null
         liveUpdateArtworkUri = null
         liveUpdateArtworkBitmap = null
+        liveUpdateRoundedArtwork = null
         liveUpdateThumbnailIcon = null
-        liveUpdateAccentColor = null
     }
 
     private fun updateLiveUpdateArtwork(artworkUri: Uri?, bitmap: Bitmap?) {
@@ -941,24 +956,22 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         liveUpdateArtworkJob?.cancel()
         liveUpdateArtworkUri = artworkUri
         liveUpdateArtworkBitmap = bitmap
+        liveUpdateRoundedArtwork = null
         liveUpdateThumbnailIcon = null
-        liveUpdateAccentColor = null
 
         liveUpdateArtworkJob = coroutineScope.launch(Dispatchers.Default) {
             val thumbnailIcon = runCatching { LiveUpdateHelper.createThumbnailIcon(bitmap) }.getOrNull()
-            val extractedColor = runCatching {
-                LiveUpdateHelper.extractThumbnailColor(
-                    Palette.from(bitmap).maximumColorCount(8).generate()
-                )
-            }.getOrNull()
+            val roundedArtwork = runCatching { LiveUpdateHelper.createLargeArtworkBitmap(bitmap) }.getOrNull()
 
             withContext(Dispatchers.Main) {
                 if (liveUpdateArtworkUri != artworkUri || liveUpdateArtworkBitmap !== bitmap) return@withContext
                 val changed =
-                    thumbnailIcon !== liveUpdateThumbnailIcon || extractedColor != liveUpdateAccentColor
+                    thumbnailIcon !== liveUpdateThumbnailIcon || roundedArtwork !== liveUpdateRoundedArtwork
                 liveUpdateThumbnailIcon = thumbnailIcon
-                liveUpdateAccentColor = extractedColor
-                if (changed && player.shouldBePlaying) {
+                liveUpdateRoundedArtwork = roundedArtwork
+                if (changed && player.currentMediaItem != null &&
+                    (player.shouldBePlaying || (hasLiveUpdatePlayedInSession && !isLiveUpdateDismissedWhilePaused))
+                ) {
                     updateLiveUpdateNotification(force = true)
                 }
             }
@@ -972,9 +985,27 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
 
         val currentMediaItem = player.currentMediaItem
-        if (currentMediaItem == null || !player.shouldBePlaying) {
+        if (currentMediaItem == null) {
+            hasLiveUpdatePlayedInSession = false
+            isLiveUpdateDismissedWhilePaused = false
             cancelLiveUpdateNotification()
             return
+        }
+
+        val isPlaying = player.shouldBePlaying
+        if (isPlaying) {
+            hasLiveUpdatePlayedInSession = true
+            isLiveUpdateDismissedWhilePaused = false
+            handler.removeCallbacks(liveUpdatePausedTimeoutRunnable)
+        } else {
+            val canShowPaused = hasLiveUpdatePlayedInSession &&
+                !isLiveUpdateDismissedWhilePaused &&
+                player.playbackState != Player.STATE_IDLE &&
+                player.playbackState != Player.STATE_ENDED
+            if (!canShowPaused) {
+                cancelLiveUpdateNotification()
+                return
+            }
         }
 
         if (!LiveUpdateHelper.canPostPromotedNotifications(this)) {
@@ -989,13 +1020,20 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         val progressKey = (ringStep shl 8) or percent
         val mediaId = currentMediaItem.mediaId
 
-        if (!force && mediaId == lastLiveUpdateMediaId && progressKey == lastLiveUpdateProgressKey) {
-            scheduleLiveUpdateTick(durationMs)
+        if (!force &&
+            mediaId == lastLiveUpdateMediaId &&
+            progressKey == lastLiveUpdateProgressKey &&
+            isPlaying == lastLiveUpdateIsPlaying
+        ) {
+            if (isPlaying) {
+                scheduleLiveUpdateTick(durationMs)
+            }
             return
         }
 
         lastLiveUpdateMediaId = mediaId
         lastLiveUpdateProgressKey = progressKey
+        lastLiveUpdateIsPlaying = isPlaying
 
         val mediaMetadata = player.mediaMetadata
         val artworkUri = mediaMetadata.artworkUri
@@ -1025,19 +1063,28 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             pillStyle = liveUpdatePillStyle,
             iconStyle = liveUpdateIconStyle,
             animationStep = liveUpdateAnimationStep,
-            artwork = liveUpdateArtworkBitmap,
+            isPlaying = isPlaying,
+            artwork = liveUpdateRoundedArtwork ?: liveUpdateArtworkBitmap,
             thumbnailIcon = liveUpdateThumbnailIcon,
-            accentColor = liveUpdateAccentColor,
+            accentColor = LiveUpdateHelper.PILL_BACKGROUND_COLOR,
             contentIntent = activityPendingIntent<MainActivity>(
                 requestCode = LiveUpdateNotificationId,
                 flags = PendingIntent.FLAG_UPDATE_CURRENT
             ) {
                 putExtra("expandPlayerBottomSheet", true)
-            }
+            },
+            playPauseIntent = if (isPlaying) Action.pause.pendingIntent else Action.play.pendingIntent,
+            dismissIntent = Action.dismissLiveUpdate.pendingIntent
         )
 
         notificationManager?.notify(LiveUpdateNotificationId, liveNotification)
-        scheduleLiveUpdateTick(durationMs)
+        if (isPlaying) {
+            scheduleLiveUpdateTick(durationMs)
+        } else {
+            handler.removeCallbacks(liveUpdateTickRunnable)
+            handler.removeCallbacks(liveUpdatePausedTimeoutRunnable)
+            handler.postDelayed(liveUpdatePausedTimeoutRunnable, LiveUpdatePausedTimeoutMs)
+        }
     }
 
     private fun scheduleLiveUpdateTick(durationMs: Long) {
@@ -1065,9 +1112,11 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
     private fun cancelLiveUpdateNotification() {
         handler.removeCallbacks(liveUpdateTickRunnable)
+        handler.removeCallbacks(liveUpdatePausedTimeoutRunnable)
         liveUpdateAnimationStep = 0
         lastLiveUpdateMediaId = null
         lastLiveUpdateProgressKey = null
+        lastLiveUpdateIsPlaying = null
         notificationManager?.cancel(LiveUpdateNotificationId)
     }
 
@@ -1396,13 +1445,17 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         override fun onSkipToQueueItem(id: Long) = runCatching { player.seekToDefaultPosition(id.toInt()) }.let { }
     }
 
-    private class NotificationActionReceiver(private val player: Player) : BroadcastReceiver() {
+    private class NotificationActionReceiver(
+        private val player: Player,
+        private val onDismissLiveUpdate: () -> Unit
+    ) : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 Action.pause.value -> player.pause()
                 Action.play.value -> player.play()
                 Action.next.value -> player.forceSeekToNext()
                 Action.previous.value -> player.forceSeekToPrevious()
+                Action.dismissLiveUpdate.value -> onDismissLiveUpdate()
             }
         }
     }
@@ -1435,6 +1488,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             val play = Action("it.vfsfitvnm.vimusic.play")
             val next = Action("it.vfsfitvnm.vimusic.next")
             val previous = Action("it.vfsfitvnm.vimusic.previous")
+            val dismissLiveUpdate = Action("it.vfsfitvnm.vimusic.dismiss_live_update")
         }
     }
 
@@ -1447,7 +1501,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         const val LiveUpdateNotificationId = 1003
         const val LiveUpdateNotificationChannelId = "live_updates_channel_id"
-        const val LiveUpdateAnimationIntervalMs = 1_200L
+        const val LiveUpdateAnimationIntervalMs = 750L
         const val LiveUpdateProgressIntervalMs = 2_500L
+        const val LiveUpdatePausedTimeoutMs = 120_000L
     }
 }

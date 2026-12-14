@@ -47,6 +47,14 @@
      alt="Get it on F-Droid"
      height="80">](https://f-droid.org/packages/it.vfsfitvnm.vimusic/)
 
+### Build & Install on Phone
+
+Connect your Android phone with USB debugging enabled and run:
+
+```powershell
+.\gradlew.bat :app:installRelease
+```
+
 ## Acknowledgments
 - [**YouTube-Internal-Clients**](https://github.com/zerodytrash/YouTube-Internal-Clients): A python script that discovers hidden YouTube API clients. Just a research project.
 - [**ionicons**](https://github.com/ionic-team/ionicons): Premium hand-crafted icons built by Ionic, for Ionic apps and web apps everywhere.
