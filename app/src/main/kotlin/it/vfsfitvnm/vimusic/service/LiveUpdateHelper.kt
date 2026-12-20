@@ -454,8 +454,11 @@ object LiveUpdateHelper {
         thumbnailIcon: Icon? = null,
         accentColor: Int? = PILL_BACKGROUND_COLOR,
         contentIntent: PendingIntent,
+        previousIntent: PendingIntent? = null,
         playPauseIntent: PendingIntent? = null,
+        nextIntent: PendingIntent? = null,
         dismissIntent: PendingIntent? = null,
+        deleteIntent: PendingIntent? = null,
         nowMs: Long = System.currentTimeMillis()
     ): Notification {
         val safeTitle = title?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: "ViMusic"
@@ -581,6 +584,22 @@ object LiveUpdateHelper {
             }
         }
 
+        if (deleteIntent != null) {
+            builder.setDeleteIntent(deleteIntent)
+        }
+
+        val showDismiss = !isPlaying && dismissIntent != null
+
+        if (previousIntent != null && !showDismiss) {
+            builder.addAction(
+                Notification.Action.Builder(
+                    Icon.createWithResource(context, R.drawable.play_skip_back),
+                    "Previous",
+                    previousIntent
+                ).build()
+            )
+        }
+
         if (playPauseIntent != null) {
             val actionIcon = Icon.createWithResource(
                 context,
@@ -595,7 +614,17 @@ object LiveUpdateHelper {
             )
         }
 
-        if (!isPlaying && dismissIntent != null) {
+        if (nextIntent != null) {
+            builder.addAction(
+                Notification.Action.Builder(
+                    Icon.createWithResource(context, R.drawable.play_skip_forward),
+                    "Next",
+                    nextIntent
+                ).build()
+            )
+        }
+
+        if (showDismiss) {
             builder.addAction(
                 Notification.Action.Builder(
                     Icon.createWithResource(context, R.drawable.close),

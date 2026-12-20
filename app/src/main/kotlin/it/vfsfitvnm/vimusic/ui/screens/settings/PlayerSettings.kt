@@ -39,6 +39,7 @@ import it.vfsfitvnm.vimusic.utils.isAtLeastAndroid6
 import it.vfsfitvnm.vimusic.utils.liveUpdateIconStyleKey
 import it.vfsfitvnm.vimusic.utils.liveUpdatePillStyleKey
 import it.vfsfitvnm.vimusic.utils.liveUpdatesEnabledKey
+import it.vfsfitvnm.vimusic.utils.liveUpdatesHideMediaNotificationKey
 import it.vfsfitvnm.vimusic.utils.persistentQueueKey
 import it.vfsfitvnm.vimusic.utils.rememberPreference
 import it.vfsfitvnm.vimusic.utils.resumePlaybackWhenDeviceConnectedKey
@@ -63,6 +64,10 @@ fun PlayerSettings() {
     var skipSilence by rememberPreference(skipSilenceKey, false)
     var volumeNormalization by rememberPreference(volumeNormalizationKey, false)
     var liveUpdatesEnabled by rememberPreference(liveUpdatesEnabledKey, true)
+    var liveUpdatesHideMediaNotification by rememberPreference(
+        liveUpdatesHideMediaNotificationKey,
+        false
+    )
     var liveUpdatePillStyle by rememberPreference(
         liveUpdatePillStyleKey,
         LiveUpdatePillStyle.Waveform
@@ -130,6 +135,16 @@ fun PlayerSettings() {
                 isChecked = liveUpdatesEnabled,
                 onCheckedChange = {
                     liveUpdatesEnabled = it
+                }
+            )
+
+            SwitchSettingEntry(
+                title = "Hide default media notification",
+                text = "Show only the Live Update notification with playback controls (hides Quick Settings media player)",
+                isChecked = liveUpdatesHideMediaNotification,
+                isEnabled = liveUpdatesEnabled,
+                onCheckedChange = {
+                    liveUpdatesHideMediaNotification = it
                 }
             )
 

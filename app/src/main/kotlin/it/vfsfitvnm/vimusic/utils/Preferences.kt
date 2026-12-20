@@ -41,6 +41,7 @@ const val searchResultScreenTabIndexKey = "searchResultScreenTabIndex"
 const val artistScreenTabIndexKey = "artistScreenTabIndex"
 const val pauseSearchHistoryKey = "pauseSearchHistory"
 const val liveUpdatesEnabledKey = "liveUpdatesEnabled"
+const val liveUpdatesHideMediaNotificationKey = "liveUpdatesHideMediaNotification"
 const val liveUpdatePillStyleKey = "liveUpdatePillStyle"
 const val liveUpdateIconStyleKey = "liveUpdateIconStyle"
 

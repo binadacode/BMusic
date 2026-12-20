@@ -113,6 +113,7 @@ import it.vfsfitvnm.vimusic.utils.isShowingThumbnailInLockscreenKey
 import it.vfsfitvnm.vimusic.utils.liveUpdateIconStyleKey
 import it.vfsfitvnm.vimusic.utils.liveUpdatePillStyleKey
 import it.vfsfitvnm.vimusic.utils.liveUpdatesEnabledKey
+import it.vfsfitvnm.vimusic.utils.liveUpdatesHideMediaNotificationKey
 import it.vfsfitvnm.vimusic.utils.mediaItems
 import it.vfsfitvnm.vimusic.utils.persistentQueueKey
 import it.vfsfitvnm.vimusic.utils.preferences
@@ -178,6 +179,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     override var isInvincibilityEnabled = false
 
     private var isLiveUpdatesEnabled = true
+    private var isHidingDefaultMediaNotification = false
     private var liveUpdatePillStyle = LiveUpdatePillStyle.Waveform
     private var liveUpdateIconStyle = LiveUpdateIconStyle.Thumbnail
     private var liveUpdateAnimationStep = 0
@@ -235,6 +237,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     private val binder = Binder()
 
     private var isNotificationStarted = false
+    private var foregroundNotificationId: Int? = null
 
     private val streamSources = LinkedHashMap<String, StreamSource>(4, 0.75f, true)
     private var lastAutoRecoveryMediaId: String? = null
@@ -266,7 +269,11 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     }
 
     override val notificationId: Int
-        get() = NotificationId
+        get() = if (shouldUseLiveUpdateAsPrimaryNotification()) {
+            LiveUpdateNotificationId
+        } else {
+            NotificationId
+        }
 
     private lateinit var notificationActionReceiver: NotificationActionReceiver
 
@@ -295,6 +302,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         isShowingThumbnailInLockscreen =
             preferences.getBoolean(isShowingThumbnailInLockscreenKey, false)
         isLiveUpdatesEnabled = preferences.getBoolean(liveUpdatesEnabledKey, true)
+        isHidingDefaultMediaNotification =
+            preferences.getBoolean(liveUpdatesHideMediaNotificationKey, false)
         liveUpdatePillStyle =
             preferences.getEnum(liveUpdatePillStyleKey, LiveUpdatePillStyle.Waveform)
         liveUpdateIconStyle =
@@ -360,8 +369,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         mediaSession.isActive = true
 
         notificationActionReceiver = NotificationActionReceiver(player) {
-            isLiveUpdateDismissedWhilePaused = true
-            cancelLiveUpdateNotification()
+            if (!player.shouldBePlaying) {
+                isLiveUpdateDismissedWhilePaused = true
+                cancelLiveUpdateNotification()
+            }
         }
 
         val filter = IntentFilter().apply {
@@ -442,8 +453,12 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         if (bitmapProvider.setDefaultBitmap() && player.currentMediaItem != null) {
-            notificationManager?.notify(NotificationId, notification())
-            if (player.shouldBePlaying) {
+            if (!shouldUseLiveUpdateAsPrimaryNotification()) {
+                buildDefaultMediaNotification()?.let {
+                    notificationManager?.notify(NotificationId, it)
+                }
+            }
+            if (player.shouldBePlaying || shouldUseLiveUpdateAsPrimaryNotification()) {
                 updateLiveUpdateNotification(force = true)
             }
         }
@@ -666,9 +681,14 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 )
                 player.prepare()
 
-                isNotificationStarted = true
-                startForegroundService(this@PlayerService, intent<PlayerService>())
-                startForeground(NotificationId, notification())
+                val initialNotification = notification()
+                if (initialNotification != null) {
+                    val id = notificationId
+                    isNotificationStarted = true
+                    foregroundNotificationId = id
+                    startForegroundService(this@PlayerService, intent<PlayerService>())
+                    startForeground(id, initialNotification)
+                }
             }
         }
     }
@@ -836,35 +856,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             if (player.playbackState == Player.STATE_READY && player.playerError == null) {
                 lastAutoRecoveryMediaId = null
             }
-            val notification = notification()
-
-            if (notification == null) {
-                isNotificationStarted = false
-                makeInvincible(false)
-                stopForeground(false)
-                sendCloseEqualizerIntent()
-                notificationManager?.cancel(NotificationId)
-                cancelLiveUpdateNotification()
-                return
-            }
-
-            if (player.shouldBePlaying && !isNotificationStarted) {
-                isNotificationStarted = true
-                startForegroundService(this@PlayerService, intent<PlayerService>())
-                startForeground(NotificationId, notification)
-                makeInvincible(false)
-                sendOpenEqualizerIntent()
-            } else {
-                if (!player.shouldBePlaying) {
-                    isNotificationStarted = false
-                    stopForeground(false)
-                    makeInvincible(true)
-                    sendCloseEqualizerIntent()
-                }
-                notificationManager?.notify(NotificationId, notification)
-            }
-
-            updateLiveUpdateNotification(force = true)
+            syncPlaybackNotifications(forceLiveUpdate = true)
         } else if (events.contains(Player.EVENT_MEDIA_METADATA_CHANGED) && player.shouldBePlaying) {
             updateLiveUpdateNotification(force = true)
         }
@@ -901,7 +893,12 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             liveUpdatesEnabledKey -> {
                 isLiveUpdatesEnabled = sharedPreferences.getBoolean(key, true)
                 liveUpdateAnimationStep = 0
-                updateLiveUpdateNotification(force = true)
+                syncPlaybackNotifications(forceLiveUpdate = true)
+            }
+
+            liveUpdatesHideMediaNotificationKey -> {
+                isHidingDefaultMediaNotification = sharedPreferences.getBoolean(key, false)
+                syncPlaybackNotifications(forceLiveUpdate = true)
             }
 
             liveUpdatePillStyleKey -> {
@@ -928,7 +925,111 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
     }
 
+    private fun shouldUseLiveUpdateAsPrimaryNotification(): Boolean =
+        isAtLeastAndroid16 &&
+            isLiveUpdatesEnabled &&
+            isHidingDefaultMediaNotification &&
+            LiveUpdateHelper.canPostPromotedNotifications(this)
+
+    private fun syncPlaybackNotifications(forceLiveUpdate: Boolean = true) {
+        if (player.currentMediaItem == null) {
+            isNotificationStarted = false
+            foregroundNotificationId = null
+            makeInvincible(false)
+            stopForeground(false)
+            sendCloseEqualizerIntent()
+            notificationManager?.cancel(NotificationId)
+            cancelLiveUpdateNotification()
+            return
+        }
+
+        val useLiveUpdateAsPrimary = shouldUseLiveUpdateAsPrimaryNotification()
+        if (useLiveUpdateAsPrimary) {
+            if (player.shouldBePlaying) {
+                val needsForeground =
+                    !isNotificationStarted || foregroundNotificationId != LiveUpdateNotificationId
+                val posted = updateLiveUpdateNotification(
+                    force = forceLiveUpdate || needsForeground,
+                    promoteToForeground = needsForeground
+                )
+                if (posted) {
+                    notificationManager?.cancel(NotificationId)
+                    return
+                }
+            } else {
+                val wasStarted = isNotificationStarted
+                isNotificationStarted = false
+                foregroundNotificationId = null
+                if (wasStarted) {
+                    stopForeground(false)
+                    sendCloseEqualizerIntent()
+                }
+                makeInvincible(true)
+                notificationManager?.cancel(NotificationId)
+                updateLiveUpdateNotification(force = forceLiveUpdate)
+                return
+            }
+        }
+
+        val defaultNotification = buildDefaultMediaNotification()
+        if (defaultNotification == null) {
+            isNotificationStarted = false
+            foregroundNotificationId = null
+            makeInvincible(false)
+            stopForeground(false)
+            sendCloseEqualizerIntent()
+            notificationManager?.cancel(NotificationId)
+            cancelLiveUpdateNotification()
+            return
+        }
+
+        if (player.shouldBePlaying) {
+            if (!isNotificationStarted || foregroundNotificationId != NotificationId) {
+                val wasStarted = isNotificationStarted
+                isNotificationStarted = true
+                foregroundNotificationId = NotificationId
+                startForegroundService(this@PlayerService, intent<PlayerService>())
+                startForeground(NotificationId, defaultNotification)
+                makeInvincible(false)
+                if (!wasStarted) {
+                    sendOpenEqualizerIntent()
+                }
+            } else {
+                notificationManager?.notify(NotificationId, defaultNotification)
+            }
+        } else {
+            val wasStarted = isNotificationStarted
+            isNotificationStarted = false
+            foregroundNotificationId = null
+            if (wasStarted) {
+                stopForeground(false)
+                sendCloseEqualizerIntent()
+            }
+            makeInvincible(true)
+            notificationManager?.notify(NotificationId, defaultNotification)
+        }
+
+        updateLiveUpdateNotification(force = forceLiveUpdate)
+    }
+
     override fun notification(): Notification? {
+        if (player.currentMediaItem == null) return null
+        if (shouldUseLiveUpdateAsPrimaryNotification()) {
+            if (!player.shouldBePlaying && isLiveUpdateDismissedWhilePaused) {
+                return null
+            }
+            val durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
+            val positionMs = player.currentPosition.coerceAtLeast(0L)
+            return buildLiveUpdateNotification(
+                isPlaying = player.shouldBePlaying,
+                durationMs = durationMs,
+                positionMs = positionMs
+            )
+        }
+        return buildDefaultMediaNotification()
+    }
+
+    private fun buildDefaultMediaNotification(): Notification? {
         if (player.currentMediaItem == null) return null
 
         val playIntent = Action.play.pendingIntent
@@ -977,7 +1078,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         val artworkUri = mediaMetadata.artworkUri
         bitmapProvider.load(artworkUri) { bitmap ->
             maybeShowSongCoverInLockScreen()
-            notificationManager?.notify(NotificationId, builder.setLargeIcon(bitmap).build())
+            if (!shouldUseLiveUpdateAsPrimaryNotification() && player.currentMediaItem != null) {
+                notificationManager?.notify(NotificationId, builder.setLargeIcon(bitmap).build())
+            }
             if (artworkUri == player.mediaMetadata.artworkUri) {
                 updateLiveUpdateArtwork(artworkUri, bitmapProvider.lastBitmap)
             }
@@ -1032,70 +1135,28 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
     }
 
-    private fun updateLiveUpdateNotification(force: Boolean = false) {
-        if (!isAtLeastAndroid16 || !isLiveUpdatesEnabled) {
-            cancelLiveUpdateNotification()
-            return
-        }
-
-        val currentMediaItem = player.currentMediaItem
-        if (currentMediaItem == null) {
-            hasLiveUpdatePlayedInSession = false
-            isLiveUpdateDismissedWhilePaused = false
-            cancelLiveUpdateNotification()
-            return
-        }
-
-        val isPlaying = player.shouldBePlaying
-        if (isPlaying) {
-            hasLiveUpdatePlayedInSession = true
-            isLiveUpdateDismissedWhilePaused = false
-            handler.removeCallbacks(liveUpdatePausedTimeoutRunnable)
-        } else {
-            val canShowPaused = hasLiveUpdatePlayedInSession &&
-                !isLiveUpdateDismissedWhilePaused &&
-                player.playbackState != Player.STATE_IDLE &&
-                player.playbackState != Player.STATE_ENDED
-            if (!canShowPaused) {
-                cancelLiveUpdateNotification()
-                return
-            }
-        }
-
-        if (!LiveUpdateHelper.canPostPromotedNotifications(this)) {
-            cancelLiveUpdateNotification()
-            return
-        }
-
-        val durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
-        val positionMs = player.currentPosition.coerceAtLeast(0L)
-        val ringStep = LiveUpdateHelper.computeProgressRingStep(positionMs, durationMs)
-        val percent = LiveUpdateHelper.computeProgressPercent(positionMs, durationMs) ?: 255
-        val progressKey = (ringStep shl 8) or percent
-        val mediaId = currentMediaItem.mediaId
-
-        if (!force &&
-            mediaId == lastLiveUpdateMediaId &&
-            progressKey == lastLiveUpdateProgressKey &&
-            isPlaying == lastLiveUpdateIsPlaying
-        ) {
-            if (isPlaying) {
-                scheduleLiveUpdateTick(durationMs)
-            }
-            return
-        }
-
-        lastLiveUpdateMediaId = mediaId
-        lastLiveUpdateProgressKey = progressKey
-        lastLiveUpdateIsPlaying = isPlaying
+    private fun buildLiveUpdateNotification(
+        isPlaying: Boolean,
+        durationMs: Long,
+        positionMs: Long
+    ): Notification? {
+        if (player.currentMediaItem == null) return null
 
         val mediaMetadata = player.mediaMetadata
         val artworkUri = mediaMetadata.artworkUri
-        if (artworkUri != null && artworkUri != liveUpdateArtworkUri) {
+        if (artworkUri == null) {
+            if (bitmapProvider.lastUri != null) {
+                bitmapProvider.load(null) {
+                    maybeShowSongCoverInLockScreen()
+                }
+            }
+        } else if (artworkUri != liveUpdateArtworkUri) {
             if (artworkUri == bitmapProvider.lastBitmapUri && bitmapProvider.lastBitmap != null) {
+                maybeShowSongCoverInLockScreen()
                 updateLiveUpdateArtwork(artworkUri, bitmapProvider.lastBitmap)
             } else if (artworkUri != bitmapProvider.lastUri) {
                 bitmapProvider.load(artworkUri) {
+                    maybeShowSongCoverInLockScreen()
                     if (artworkUri == player.mediaMetadata.artworkUri) {
                         updateLiveUpdateArtwork(artworkUri, bitmapProvider.lastBitmap)
                     }
@@ -1105,8 +1166,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         val sleepTimerText = timerJob?.millisLeft?.value?.takeIf { it > 0L }?.let { millisLeft ->
             "Sleep timer: ${DateUtils.formatElapsedTime(millisLeft / 1000).removePrefix("0")}"
         }
+        val includeTransportActions = shouldUseLiveUpdateAsPrimaryNotification()
 
-        val liveNotification = LiveUpdateHelper.buildPlaybackLiveUpdate(
+        return LiveUpdateHelper.buildPlaybackLiveUpdate(
             context = applicationContext,
             channelId = LiveUpdateNotificationChannelId,
             title = mediaMetadata.title,
@@ -1127,11 +1189,95 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             ) {
                 putExtra("expandPlayerBottomSheet", true)
             },
+            previousIntent = if (includeTransportActions) Action.previous.pendingIntent else null,
             playPauseIntent = if (isPlaying) Action.pause.pendingIntent else Action.play.pendingIntent,
-            dismissIntent = Action.dismissLiveUpdate.pendingIntent
+            nextIntent = if (includeTransportActions) Action.next.pendingIntent else null,
+            dismissIntent = Action.dismissLiveUpdate.pendingIntent,
+            deleteIntent = Action.dismissLiveUpdate.pendingIntent
         )
+    }
 
-        notificationManager?.notify(LiveUpdateNotificationId, liveNotification)
+    private fun updateLiveUpdateNotification(
+        force: Boolean = false,
+        promoteToForeground: Boolean = false
+    ): Boolean {
+        if (!isAtLeastAndroid16 || !isLiveUpdatesEnabled) {
+            cancelLiveUpdateNotification()
+            return false
+        }
+
+        val currentMediaItem = player.currentMediaItem
+        if (currentMediaItem == null) {
+            hasLiveUpdatePlayedInSession = false
+            isLiveUpdateDismissedWhilePaused = false
+            cancelLiveUpdateNotification()
+            return false
+        }
+
+        val isPlaying = player.shouldBePlaying
+        if (isPlaying) {
+            hasLiveUpdatePlayedInSession = true
+            isLiveUpdateDismissedWhilePaused = false
+            handler.removeCallbacks(liveUpdatePausedTimeoutRunnable)
+        } else {
+            val canShowPaused = hasLiveUpdatePlayedInSession &&
+                !isLiveUpdateDismissedWhilePaused &&
+                player.playbackState != Player.STATE_IDLE &&
+                player.playbackState != Player.STATE_ENDED
+            if (!canShowPaused) {
+                cancelLiveUpdateNotification()
+                return false
+            }
+        }
+
+        if (!LiveUpdateHelper.canPostPromotedNotifications(this)) {
+            cancelLiveUpdateNotification()
+            return false
+        }
+
+        val durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
+        val positionMs = player.currentPosition.coerceAtLeast(0L)
+        val ringStep = LiveUpdateHelper.computeProgressRingStep(positionMs, durationMs)
+        val percent = LiveUpdateHelper.computeProgressPercent(positionMs, durationMs) ?: 255
+        val progressKey = (ringStep shl 8) or percent
+        val mediaId = currentMediaItem.mediaId
+
+        if (!force &&
+            !promoteToForeground &&
+            mediaId == lastLiveUpdateMediaId &&
+            progressKey == lastLiveUpdateProgressKey &&
+            isPlaying == lastLiveUpdateIsPlaying
+        ) {
+            if (isPlaying) {
+                scheduleLiveUpdateTick(durationMs)
+            }
+            return true
+        }
+
+        lastLiveUpdateMediaId = mediaId
+        lastLiveUpdateProgressKey = progressKey
+        lastLiveUpdateIsPlaying = isPlaying
+
+        val liveNotification = buildLiveUpdateNotification(
+            isPlaying = isPlaying,
+            durationMs = durationMs,
+            positionMs = positionMs
+        ) ?: return false
+
+        if (promoteToForeground) {
+            val wasStarted = isNotificationStarted
+            isNotificationStarted = true
+            foregroundNotificationId = LiveUpdateNotificationId
+            startForegroundService(this@PlayerService, intent<PlayerService>())
+            startForeground(LiveUpdateNotificationId, liveNotification)
+            makeInvincible(false)
+            if (!wasStarted) {
+                sendOpenEqualizerIntent()
+            }
+        } else {
+            notificationManager?.notify(LiveUpdateNotificationId, liveNotification)
+        }
+
         if (isPlaying) {
             scheduleLiveUpdateTick(durationMs)
         } else {
@@ -1139,6 +1285,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             handler.removeCallbacks(liveUpdatePausedTimeoutRunnable)
             handler.postDelayed(liveUpdatePausedTimeoutRunnable, LiveUpdatePausedTimeoutMs)
         }
+        return true
     }
 
     private fun scheduleLiveUpdateTick(durationMs: Long) {
@@ -1529,7 +1676,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
 
         fun refreshLiveUpdate() {
-            updateLiveUpdateNotification(force = true)
+            syncPlaybackNotifications(forceLiveUpdate = true)
         }
 
         fun setupRadio(endpoint: NavigationEndpoint.Endpoint.Watch?) =
