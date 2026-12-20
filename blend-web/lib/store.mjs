@@ -65,9 +65,11 @@ async function readLocalDb() {
     return {
       rooms: parsed.rooms || {},
       submissions: parsed.submissions || [],
+      members: parsed.members || [],
+      votes: parsed.votes || [],
     };
   } catch {
-    return { rooms: {}, submissions: [] };
+    return { rooms: {}, submissions: [], members: [], votes: [] };
   }
 }
 
@@ -326,4 +328,492 @@ export async function deleteSubmission(code, submissionId, { hostSecret, editTok
   db.submissions = db.submissions.filter((s) => s.id !== submissionId);
   await writeLocalDb(db);
   return { deleted: true };
+}
+
+// =========================================================
+// LIVE PARTY SYNC: SHARED AVATARS, VOTES & HOST PLAYBACK
+// =========================================================
+const AVATAR_ENUMS = {
+  headShape: new Set(["round", "oval", "square", "chubby"]),
+  skin: new Set(["porcelain", "peach", "warm", "caramel", "chestnut", "espresso"]),
+  ears: new Set(["none", "hoops", "studs"]),
+  hairStyle: new Set(["wavy", "long", "bun", "curly", "spiky", "beanie", "cap", "bald"]),
+  hairColor: new Set(["ink", "auburn", "terracotta", "gold", "cream", "cobalt"]),
+  eyes: new Set(["classic", "happy", "wink", "glasses", "shades"]),
+  mouth: new Set(["smile", "grin", "smirk", "oface", "beard"]),
+  topStyle: new Set(["tee", "hoodie", "jacket", "striped"]),
+  topColor: new Set(["terracotta", "cobalt", "teal", "ochre", "charcoal", "oat"]),
+  sleeve: new Set(["short", "rolled", "long"]),
+  armPose: new Set(["relaxed", "wave", "hype", "hips"]),
+  pantsStyle: new Set(["joggers", "shorts", "cargo", "slim"]),
+  pantsColor: new Set(["charcoal", "denim", "taupe", "olive", "clay"]),
+  shoeStyle: new Set(["sneakers", "hightops", "boots", "slides"]),
+  shoeColor: new Set(["white", "black", "red", "cobalt", "gold"]),
+  vibe: new Set(["gentle", "cheer", "skip"]),
+  pedestal: new Set(["oat", "terracotta", "cobalt", "obsidian"]),
+  prop: new Set(["none", "headphones", "shades", "star", "mic"]),
+};
+
+const ONLINE_WINDOW_MS = 90_000;
+const HOST_LIVE_WINDOW_MS = 120_000;
+
+export function sanitizeClientId(raw) {
+  const clean = String(raw || "").trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
+  return clean.length >= 4 ? clean : null;
+}
+
+export function sanitizeAvatar(raw) {
+  if (!raw || typeof raw !== "object") return {};
+  const out = {};
+  for (const [key, allowed] of Object.entries(AVATAR_ENUMS)) {
+    const val = raw[key];
+    if (typeof val === "string" && allowed.has(val)) {
+      out[key] = val;
+    }
+  }
+  return out;
+}
+
+function sanitizeHttpUrl(raw) {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim().slice(0, 500);
+  if (!trimmed) return null;
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol === "http:" || u.protocol === "https:") return u.toString();
+  } catch {}
+  return null;
+}
+
+export function sanitizeNowPlaying(raw) {
+  if (raw === null) return null;
+  if (!raw || typeof raw !== "object") return null;
+  const trackId = String(raw.trackId || "").trim().slice(0, 120);
+  const title = String(raw.title || "").trim().slice(0, 140);
+  if (!trackId || !title) return null;
+
+  const artists = String(raw.artists || "").trim().slice(0, 140);
+  const durationMs = Number.isFinite(Number(raw.durationMs))
+    ? Math.max(0, Math.min(36_000_000, Math.round(Number(raw.durationMs))))
+    : 0;
+  const positionMs = Number.isFinite(Number(raw.positionMs))
+    ? Math.max(0, Math.min(durationMs || 36_000_000, Math.round(Number(raw.positionMs))))
+    : 0;
+  const source = ["youtube", "spotify", "vimusic"].includes(raw.source) ? raw.source : "youtube";
+  const pickerName =
+    typeof raw.pickerName === "string" && raw.pickerName.trim()
+      ? raw.pickerName.trim().slice(0, 40)
+      : null;
+
+  const upNext = Array.isArray(raw.upNext)
+    ? raw.upNext
+        .slice(0, 8)
+        .map((item) => {
+          if (!item || typeof item !== "object") return null;
+          const t = String(item.title || "").trim().slice(0, 140);
+          if (!t) return null;
+          return {
+            trackId: String(item.trackId || "").trim().slice(0, 120) || null,
+            title: t,
+            artists: String(item.artists || "").trim().slice(0, 140),
+            thumbnailUrl: sanitizeHttpUrl(item.thumbnailUrl),
+            durationMs: Number.isFinite(Number(item.durationMs))
+              ? Math.max(0, Math.min(36_000_000, Math.round(Number(item.durationMs))))
+              : 0,
+          };
+        })
+        .filter(Boolean)
+    : [];
+
+  return {
+    trackId,
+    title,
+    artists,
+    thumbnailUrl: sanitizeHttpUrl(raw.thumbnailUrl),
+    durationMs,
+    positionMs,
+    isPlaying: Boolean(raw.isPlaying),
+    pickerName,
+    source,
+    upNext,
+    reportedAt: new Date().toISOString(),
+  };
+}
+
+function computeSkipThreshold(onlineGuestCount) {
+  if (onlineGuestCount <= 1) return 1;
+  return Math.floor(onlineGuestCount / 2) + 1;
+}
+
+function buildLiveSnapshot(room, submissionMeta, membersRows, voteRows, requestedTrackKey = null) {
+  const nowMs = Date.now();
+  const serverTime = new Date(nowMs).toISOString();
+
+  const updatedAtRaw = room.now_playing_updated_at ?? room.nowPlayingUpdatedAt ?? null;
+  const updatedAtMs = updatedAtRaw ? Date.parse(updatedAtRaw) : 0;
+  const rawNowPlaying = room.now_playing ?? room.nowPlaying ?? null;
+  const isHostLive = Boolean(
+    rawNowPlaying && updatedAtMs && nowMs - updatedAtMs <= HOST_LIVE_WINDOW_MS
+  );
+
+  const nowPlaying = isHostLive
+    ? {
+        ...rawNowPlaying,
+        updatedAt: updatedAtRaw,
+      }
+    : null;
+
+  const activeTrackKey =
+    (nowPlaying && nowPlaying.trackId) ||
+    (typeof requestedTrackKey === "string" && requestedTrackKey.trim()
+      ? requestedTrackKey.trim().slice(0, 160)
+      : null);
+
+  const voteByClient = {};
+  let cheerCount = 0;
+  let skipCount = 0;
+
+  for (const row of voteRows || []) {
+    const rowTrack = row.track_key ?? row.trackKey;
+    if (!activeTrackKey || rowTrack !== activeTrackKey) continue;
+    const cid = row.client_id ?? row.clientId;
+    const v = row.vote;
+    if (v === "cheer") {
+      cheerCount++;
+      voteByClient[cid] = "cheer";
+    } else if (v === "skip") {
+      skipCount++;
+      voteByClient[cid] = "skip";
+    }
+  }
+
+  const members = (membersRows || []).map((m) => {
+    const lastSeen = m.last_seen_at ?? m.lastSeenAt ?? m.updated_at ?? m.updatedAt;
+    const lastSeenMs = lastSeen ? Date.parse(lastSeen) : 0;
+    const isOnline = Boolean(lastSeenMs && nowMs - lastSeenMs <= ONLINE_WINDOW_MS);
+    const cid = m.client_id ?? m.clientId;
+    return {
+      clientId: cid,
+      displayName: m.display_name ?? m.displayName ?? "Guest",
+      avatar: m.avatar && typeof m.avatar === "object" ? m.avatar : {},
+      isHost: Boolean(m.is_host ?? m.isHost),
+      isOnline,
+      lastSeenAt: lastSeen || serverTime,
+      currentVote: voteByClient[cid] || null,
+    };
+  });
+
+  const onlineGuestCount = members.filter((m) => m.isOnline && !m.isHost).length;
+  const skipThreshold = computeSkipThreshold(onlineGuestCount);
+  const skipCmdTrackId = room.skip_command_track_id ?? room.skipCommandTrackId ?? null;
+  const skipCmdAt = room.skip_command_at ?? room.skipCommandAt ?? null;
+  const shouldSkip = Boolean(
+    nowPlaying &&
+      skipCmdTrackId &&
+      skipCmdTrackId === nowPlaying.trackId
+  );
+
+  return {
+    serverTime,
+    room: {
+      code: room.code,
+      name: room.name,
+      hostName: room.host_name ?? room.hostName ?? "Host",
+      locked: Boolean(room.locked),
+      submissionCount: submissionMeta.count,
+      latestSubmissionAt: submissionMeta.latestAt,
+    },
+    isHostLive,
+    nowPlaying,
+    skipCommand: shouldSkip
+      ? { trackId: skipCmdTrackId, triggeredAt: skipCmdAt }
+      : null,
+    members,
+    onlineCount: members.filter((m) => m.isOnline).length,
+    onlineGuestCount,
+    votes: {
+      trackKey: activeTrackKey,
+      cheerCount,
+      skipCount,
+      skipThreshold,
+      skipTriggered: shouldSkip || (Boolean(activeTrackKey) && skipCount >= skipThreshold),
+      byClient: voteByClient,
+    },
+  };
+}
+
+async function fetchLiveParts(code) {
+  assertStorageConfigured();
+  const cleanCode = String(code || "").trim().toLowerCase();
+  if (!/^[a-z0-9]{4,32}$/.test(cleanCode)) return null;
+
+  if (useSupabase()) {
+    const enc = encodeURIComponent(cleanCode);
+    const [rooms, subMetaRows, members, votes] = await Promise.all([
+      supabaseFetch(`blend_rooms?code=eq.${enc}&select=*&limit=1`),
+      supabaseFetch(`blend_submissions?room_code=eq.${enc}&select=id,updated_at&order=updated_at.desc`),
+      supabaseFetch(`blend_members?room_code=eq.${enc}&select=*&order=last_seen_at.desc&limit=40`),
+      supabaseFetch(`blend_votes?room_code=eq.${enc}&select=*`),
+    ]);
+    if (!rooms || rooms.length === 0) return null;
+    const subList = subMetaRows || [];
+    return {
+      room: rooms[0],
+      submissionMeta: {
+        count: subList.length,
+        latestAt: subList[0]?.updated_at || null,
+      },
+      members: members || [],
+      votes: votes || [],
+    };
+  }
+
+  const db = await readLocalDb();
+  const room = db.rooms[cleanCode];
+  if (!room) return null;
+  const subs = db.submissions
+    .filter((s) => s.room_code === cleanCode)
+    .sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")));
+  const members = (db.members || [])
+    .filter((m) => m.room_code === cleanCode)
+    .sort((a, b) => String(b.last_seen_at || "").localeCompare(String(a.last_seen_at || "")));
+  const votes = (db.votes || []).filter((v) => v.room_code === cleanCode);
+  return {
+    room,
+    submissionMeta: {
+      count: subs.length,
+      latestAt: subs[0]?.updated_at || null,
+    },
+    members,
+    votes,
+  };
+}
+
+export async function getLiveState(code, { trackKey = null } = {}) {
+  const parts = await fetchLiveParts(code);
+  if (!parts) return null;
+  return buildLiveSnapshot(parts.room, parts.submissionMeta, parts.members, parts.votes, trackKey);
+}
+
+export async function upsertRoomMember(
+  code,
+  { clientId, displayName, avatar = undefined, isHost = false }
+) {
+  assertStorageConfigured();
+  const cleanClient = sanitizeClientId(clientId);
+  if (!cleanClient) return { error: "invalid_client_id" };
+
+  const parts = await fetchLiveParts(code);
+  if (!parts) return { error: "not_found" };
+
+  const cleanName =
+    String(displayName || "").trim().slice(0, 24) ||
+    (isHost ? parts.room.host_name || "Host" : "Guest");
+  const nowIso = new Date().toISOString();
+
+  const existingMember = parts.members.find(
+    (m) => (m.client_id ?? m.clientId) === cleanClient
+  );
+  const nextAvatar =
+    avatar !== undefined
+      ? sanitizeAvatar(avatar)
+      : existingMember?.avatar && typeof existingMember.avatar === "object"
+      ? existingMember.avatar
+      : {};
+
+  const row = {
+    room_code: parts.room.code,
+    client_id: cleanClient,
+    display_name: cleanName,
+    avatar: nextAvatar,
+    is_host: Boolean(isHost || existingMember?.is_host),
+    last_seen_at: nowIso,
+  };
+
+  if (useSupabase()) {
+    await supabaseFetch("blend_members?on_conflict=room_code,client_id", {
+      method: "POST",
+      headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify(row),
+    });
+  } else {
+    const db = await readLocalDb();
+    const idx = db.members.findIndex(
+      (m) => m.room_code === row.room_code && m.client_id === row.client_id
+    );
+    if (idx >= 0) {
+      db.members[idx] = { ...db.members[idx], ...row, updated_at: nowIso };
+    } else {
+      db.members.push({ ...row, created_at: nowIso, updated_at: nowIso });
+    }
+    await writeLocalDb(db);
+  }
+
+  const live = await getLiveState(parts.room.code);
+  return { live };
+}
+
+export async function setRoomVote(
+  code,
+  { clientId, displayName, avatar, trackKey, vote }
+) {
+  assertStorageConfigured();
+  const cleanClient = sanitizeClientId(clientId);
+  if (!cleanClient) return { error: "invalid_client_id" };
+
+  const parts = await fetchLiveParts(code);
+  if (!parts) return { error: "not_found" };
+
+  // Ensure member presence is up to date
+  if (displayName || avatar) {
+    await upsertRoomMember(parts.room.code, {
+      clientId: cleanClient,
+      displayName: displayName || "Guest",
+      avatar,
+    });
+  } else {
+    const hasMember = parts.members.some((m) => (m.client_id ?? m.clientId) === cleanClient);
+    if (hasMember) {
+      await upsertRoomMember(parts.room.code, {
+        clientId: cleanClient,
+        displayName: parts.members.find((m) => (m.client_id ?? m.clientId) === cleanClient)?.display_name || "Guest",
+      });
+    }
+  }
+
+  const nowMs = Date.now();
+  const updatedAtRaw = parts.room.now_playing_updated_at ?? null;
+  const hostLive = Boolean(
+    parts.room.now_playing &&
+      updatedAtRaw &&
+      nowMs - Date.parse(updatedAtRaw) <= HOST_LIVE_WINDOW_MS
+  );
+  const resolvedTrackKey =
+    (hostLive && parts.room.now_playing?.trackId) ||
+    String(trackKey || "").trim().slice(0, 160);
+
+  if (!resolvedTrackKey) return { error: "missing_track_key" };
+
+  const normalizedVote = vote === "cheer" || vote === "skip" ? vote : null;
+  const nowIso = new Date().toISOString();
+
+  if (useSupabase()) {
+    if (!normalizedVote) {
+      await supabaseFetch(
+        `blend_votes?room_code=eq.${encodeURIComponent(parts.room.code)}&client_id=eq.${encodeURIComponent(cleanClient)}`,
+        { method: "DELETE" }
+      );
+    } else {
+      await supabaseFetch("blend_votes?on_conflict=room_code,client_id", {
+        method: "POST",
+        headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+        body: JSON.stringify({
+          room_code: parts.room.code,
+          client_id: cleanClient,
+          track_key: resolvedTrackKey,
+          vote: normalizedVote,
+          updated_at: nowIso,
+        }),
+      });
+    }
+  } else {
+    const db = await readLocalDb();
+    db.votes = db.votes.filter(
+      (v) => !(v.room_code === parts.room.code && v.client_id === cleanClient)
+    );
+    if (normalizedVote) {
+      db.votes.push({
+        room_code: parts.room.code,
+        client_id: cleanClient,
+        track_key: resolvedTrackKey,
+        vote: normalizedVote,
+        updated_at: nowIso,
+      });
+    }
+    await writeLocalDb(db);
+  }
+
+  // Re-evaluate live state and trigger host skip command if skip threshold is met
+  let live = await getLiveState(parts.room.code, { trackKey: resolvedTrackKey });
+  if (
+    live &&
+    live.isHostLive &&
+    live.nowPlaying?.trackId === resolvedTrackKey &&
+    live.votes.skipCount >= live.votes.skipThreshold &&
+    !live.skipCommand
+  ) {
+    const skipPatch = {
+      skip_command_track_id: resolvedTrackKey,
+      skip_command_at: new Date().toISOString(),
+    };
+    if (useSupabase()) {
+      await supabaseFetch(
+        `blend_rooms?code=eq.${encodeURIComponent(parts.room.code)}`,
+        {
+          method: "PATCH",
+          headers: { Prefer: "return=minimal" },
+          body: JSON.stringify(skipPatch),
+        }
+      );
+    } else {
+      const db = await readLocalDb();
+      Object.assign(db.rooms[parts.room.code], skipPatch);
+      await writeLocalDb(db);
+    }
+    live = await getLiveState(parts.room.code, { trackKey: resolvedTrackKey });
+  }
+
+  return { live };
+}
+
+export async function updateHostPlayback(code, hostSecret, rawNowPlaying) {
+  assertStorageConfigured();
+  const parts = await fetchLiveParts(code);
+  if (!parts) return { error: "not_found" };
+  if (!hostSecret || parts.room.host_secret !== hostSecret) {
+    return { error: "forbidden" };
+  }
+
+  const nowIso = new Date().toISOString();
+  const sanitized = sanitizeNowPlaying(rawNowPlaying);
+  const prevTrackId = parts.room.now_playing?.trackId || null;
+  const nextTrackId = sanitized?.trackId || null;
+
+  const patch = {
+    now_playing: sanitized,
+    now_playing_updated_at: sanitized ? nowIso : null,
+  };
+
+  // Clear skip command once host moves to a different track or stops broadcasting
+  if (!sanitized || (nextTrackId && nextTrackId !== prevTrackId)) {
+    patch.skip_command_track_id = null;
+    patch.skip_command_at = null;
+  }
+
+  if (useSupabase()) {
+    await supabaseFetch(
+      `blend_rooms?code=eq.${encodeURIComponent(parts.room.code)}`,
+      {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify(patch),
+      }
+    );
+  } else {
+    const db = await readLocalDb();
+    Object.assign(db.rooms[parts.room.code], patch);
+    await writeLocalDb(db);
+  }
+
+  // Keep host presence warm on the dance floor while live
+  if (sanitized) {
+    await upsertRoomMember(parts.room.code, {
+      clientId: "host",
+      displayName: parts.room.host_name || "Host",
+      isHost: true,
+    });
+  }
+
+  const live = await getLiveState(parts.room.code);
+  return { live };
 }

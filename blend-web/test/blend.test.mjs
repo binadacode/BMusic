@@ -103,3 +103,158 @@ test("HTTP API room lifecycle (create, fetch, lock, delete)", async () => {
     await fs.rm(path.resolve(process.cwd(), ".data"), { recursive: true, force: true }).catch(() => {});
   }
 });
+
+test("Live party sync API (shared avatars, Cheer/Skip votes, host playback & auto-skip)", async () => {
+  const server = createServer();
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const created = await fetch(`${baseUrl}/api/blends`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Party Room", hostName: "Alex" }),
+    }).then((r) => r.json());
+
+    // 1. Two guests join with customized avatars
+    const guest1 = await fetch(`${baseUrl}/api/blends/${created.code}/live`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "avatar",
+        clientId: "guest_maya_01",
+        displayName: "Maya",
+        avatar: {
+          headShape: "oval",
+          skin: "warm",
+          topColor: "cobalt",
+          prop: "headphones",
+          vibe: "cheer",
+        },
+      }),
+    }).then((r) => r.json());
+
+    assert.equal(guest1.members.length, 1);
+    assert.equal(guest1.members[0].displayName, "Maya");
+    assert.equal(guest1.members[0].avatar.topColor, "cobalt");
+    assert.equal(guest1.members[0].avatar.prop, "headphones");
+
+    await fetch(`${baseUrl}/api/blends/${created.code}/live`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "avatar",
+        clientId: "guest_sam_02",
+        displayName: "Sam",
+        avatar: { hairStyle: "beanie", topColor: "terracotta" },
+      }),
+    });
+
+    // 2. Host playback push without secret -> 403
+    const badHost = await fetch(`${baseUrl}/api/blends/${created.code}/live`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "playback",
+        nowPlaying: { trackId: "vid_1", title: "Midnight City", artists: "M83", isPlaying: true },
+      }),
+    });
+    assert.equal(badHost.status, 403);
+
+    // 3. Host playback push with secret -> 200
+    const livePlaying = await fetch(`${baseUrl}/api/blends/${created.code}/live`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Host-Secret": created.hostSecret,
+      },
+      body: JSON.stringify({
+        action: "playback",
+        nowPlaying: {
+          trackId: "vid_1",
+          title: "Midnight City",
+          artists: "M83",
+          durationMs: 243000,
+          positionMs: 30000,
+          isPlaying: true,
+          source: "youtube",
+          upNext: [{ trackId: "vid_2", title: "Electric Feel", artists: "MGMT", durationMs: 229000 }],
+        },
+      }),
+    }).then((r) => r.json());
+
+    assert.equal(livePlaying.isHostLive, true);
+    assert.equal(livePlaying.nowPlaying.trackId, "vid_1");
+    assert.equal(livePlaying.nowPlaying.upNext.length, 1);
+    assert.equal(livePlaying.votes.skipThreshold, 2); // 2 online guests -> majority = 2
+
+    // 4. Guest 1 cheers, Guest 2 votes skip -> no skip yet
+    const afterCheer = await fetch(`${baseUrl}/api/blends/${created.code}/live`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "vote",
+        clientId: "guest_maya_01",
+        trackKey: "vid_1",
+        vote: "cheer",
+      }),
+    }).then((r) => r.json());
+    assert.equal(afterCheer.votes.cheerCount, 1);
+    assert.equal(afterCheer.skipCommand, null);
+
+    const afterSkip1 = await fetch(`${baseUrl}/api/blends/${created.code}/live`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "vote",
+        clientId: "guest_sam_02",
+        trackKey: "vid_1",
+        vote: "skip",
+      }),
+    }).then((r) => r.json());
+    assert.equal(afterSkip1.votes.skipCount, 1);
+    assert.equal(afterSkip1.skipCommand, null);
+
+    // 5. Guest 1 flips to skip -> skipThreshold (2) reached -> skipCommand set!
+    const afterSkip2 = await fetch(`${baseUrl}/api/blends/${created.code}/live`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "vote",
+        clientId: "guest_maya_01",
+        trackKey: "vid_1",
+        vote: "skip",
+      }),
+    }).then((r) => r.json());
+    assert.equal(afterSkip2.votes.skipCount, 2);
+    assert.equal(afterSkip2.votes.cheerCount, 0);
+    assert.equal(afterSkip2.skipCommand?.trackId, "vid_1");
+
+    // 6. Host advances to vid_2 -> skipCommand clears & old votes no longer apply
+    const afterAdvance = await fetch(`${baseUrl}/api/blends/${created.code}/live`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Host-Secret": created.hostSecret,
+      },
+      body: JSON.stringify({
+        action: "playback",
+        nowPlaying: {
+          trackId: "vid_2",
+          title: "Electric Feel",
+          artists: "MGMT",
+          durationMs: 229000,
+          positionMs: 1000,
+          isPlaying: true,
+        },
+      }),
+    }).then((r) => r.json());
+    assert.equal(afterAdvance.skipCommand, null);
+    assert.equal(afterAdvance.votes.skipCount, 0);
+    assert.equal(afterAdvance.votes.cheerCount, 0);
+  } finally {
+    server.close();
+    await fs.rm(path.resolve(process.cwd(), ".data"), { recursive: true, force: true }).catch(() => {});
+  }
+});

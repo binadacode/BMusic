@@ -7,6 +7,7 @@ import healthHandler from "./api/health.mjs";
 import previewHandler from "./api/preview.mjs";
 import blendsIndexHandler from "./api/blends/index.mjs";
 import blendCodeHandler from "./api/blends/[code]/index.mjs";
+import liveHandler from "./api/blends/[code]/live.mjs";
 import submissionsIndexHandler from "./api/blends/[code]/submissions/index.mjs";
 import submissionIdHandler from "./api/blends/[code]/submissions/[id].mjs";
 
@@ -58,6 +59,12 @@ export function createServer() {
     if (blendMatch) {
       req.query.code = decodeURIComponent(blendMatch[1]);
       return blendCodeHandler(req, res);
+    }
+
+    const liveMatch = pathname.match(/^\/api\/blends\/([^/]+)\/live$/);
+    if (liveMatch) {
+      req.query.code = decodeURIComponent(liveMatch[1]);
+      return liveHandler(req, res);
     }
 
     const subsMatch = pathname.match(/^\/api\/blends\/([^/]+)\/submissions$/);

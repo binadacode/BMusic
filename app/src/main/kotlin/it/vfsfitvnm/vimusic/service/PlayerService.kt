@@ -86,9 +86,14 @@ import it.vfsfitvnm.innertube.requests.player
 import it.vfsfitvnm.vimusic.Database
 import it.vfsfitvnm.vimusic.MainActivity
 import it.vfsfitvnm.vimusic.R
+import it.vfsfitvnm.vimusic.blend.BlendApiClient
+import it.vfsfitvnm.vimusic.blend.BlendLiveStatusDto
+import it.vfsfitvnm.vimusic.blend.BlendNowPlayingPayload
+import it.vfsfitvnm.vimusic.blend.BlendUpNextTrackDto
 import it.vfsfitvnm.vimusic.enums.ExoPlayerDiskCacheMaxSize
 import it.vfsfitvnm.vimusic.enums.LiveUpdateIconStyle
 import it.vfsfitvnm.vimusic.enums.LiveUpdatePillStyle
+import it.vfsfitvnm.vimusic.models.BlendRoom
 import it.vfsfitvnm.vimusic.models.Event
 import it.vfsfitvnm.vimusic.models.QueuedMediaItem
 import it.vfsfitvnm.vimusic.query
@@ -122,6 +127,7 @@ import it.vfsfitvnm.vimusic.utils.resumePlaybackWhenDeviceConnectedKey
 import it.vfsfitvnm.vimusic.utils.shouldBePlaying
 import it.vfsfitvnm.vimusic.utils.skipSilenceKey
 import it.vfsfitvnm.vimusic.utils.timer
+import it.vfsfitvnm.vimusic.utils.toast
 import it.vfsfitvnm.vimusic.utils.trackLoopEnabledKey
 import it.vfsfitvnm.vimusic.utils.audioCodecKey
 import it.vfsfitvnm.vimusic.utils.audioQualityKey
@@ -132,9 +138,13 @@ import kotlin.system.exitProcess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.cancellable
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.runBlocking
@@ -173,6 +183,14 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     private val coroutineScope = CoroutineScope(Dispatchers.IO) + Job()
 
     private var volumeNormalizationJob: Job? = null
+
+    private var activeLiveBlendRoom: BlendRoom? = null
+    private val _activeLiveBlendPlaylistId = MutableStateFlow<Long?>(null)
+    private val _liveBlendStatus = MutableStateFlow<BlendLiveStatusDto?>(null)
+    private var blendLiveSyncJob: Job? = null
+    private var blendLiveHeartbeatJob: Job? = null
+    private var lastBlendSkippedTrackId: String? = null
+    private var lastBlendPushAtMs: Long = 0L
 
     private var isPersistentQueueEnabled = false
     private var isShowingThumbnailInLockscreen = true
@@ -422,6 +440,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
     override fun onDestroy() {
         maybeSavePlayerQueue()
+        stopLiveBlendSessionInternal(clearRemote = false)
 
         preferences.unregisterOnSharedPreferenceChangeListener(this)
 
@@ -528,11 +547,13 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             liveUpdateAnimationStep = 0
             updateLiveUpdateNotification(force = true)
         }
+        scheduleLiveBlendPush(force = true)
     }
 
     override fun onTimelineChanged(timeline: Timeline, reason: Int) {
         if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
             updateMediaSessionQueue(timeline)
+            scheduleLiveBlendPush(force = false)
         }
     }
 
@@ -857,8 +878,137 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 lastAutoRecoveryMediaId = null
             }
             syncPlaybackNotifications(forceLiveUpdate = true)
+            scheduleLiveBlendPush(force = false)
         } else if (events.contains(Player.EVENT_MEDIA_METADATA_CHANGED) && player.shouldBePlaying) {
             updateLiveUpdateNotification(force = true)
+            scheduleLiveBlendPush(force = false)
+        }
+    }
+
+    private fun startLiveBlendSessionInternal(room: BlendRoom) {
+        if (room.hostSecret.isNullOrBlank()) return
+        activeLiveBlendRoom = room
+        _activeLiveBlendPlaylistId.value = room.playlistId
+        lastBlendSkippedTrackId = null
+        scheduleLiveBlendPush(force = true)
+
+        blendLiveHeartbeatJob?.cancel()
+        blendLiveHeartbeatJob = coroutineScope.launch(Dispatchers.Main) {
+            while (isActive && activeLiveBlendRoom != null) {
+                val intervalMs = if (player.isPlaying) 4_000L else 10_000L
+                delay(intervalMs)
+                if (activeLiveBlendRoom != null) {
+                    scheduleLiveBlendPush(force = true)
+                }
+            }
+        }
+    }
+
+    private fun stopLiveBlendSessionInternal(clearRemote: Boolean) {
+        val room = activeLiveBlendRoom
+        activeLiveBlendRoom = null
+        _activeLiveBlendPlaylistId.value = null
+        _liveBlendStatus.value = null
+        lastBlendSkippedTrackId = null
+        blendLiveHeartbeatJob?.cancel()
+        blendLiveHeartbeatJob = null
+        blendLiveSyncJob?.cancel()
+        blendLiveSyncJob = null
+
+        if (clearRemote && room != null && !room.hostSecret.isNullOrBlank()) {
+            coroutineScope.launch(Dispatchers.IO) {
+                BlendApiClient.pushLivePlayback(
+                    serverUrl = room.serverUrl,
+                    code = room.roomCode,
+                    hostSecret = room.hostSecret,
+                    nowPlaying = null
+                )
+            }
+        }
+    }
+
+    private fun captureBlendNowPlayingSnapshot(): BlendNowPlayingPayload? {
+        val current = player.currentMediaItem ?: return null
+        val meta = current.mediaMetadata
+        val title = meta.title?.toString()?.trim().orEmpty()
+        if (title.isEmpty()) return null
+
+        val durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
+        val positionMs = player.currentPosition.coerceAtLeast(0L)
+        val timeline = player.currentTimeline
+        val currentIdx = player.currentMediaItemIndex
+        val window = Timeline.Window()
+        val upNext = buildList {
+            if (!timeline.isEmpty && currentIdx >= 0) {
+                val maxEnd = minOf(timeline.windowCount - 1, currentIdx + 6)
+                for (i in (currentIdx + 1)..maxEnd) {
+                    val item = timeline.getWindow(i, window).mediaItem
+                    val t = item.mediaMetadata.title?.toString()?.trim().orEmpty()
+                    if (t.isNotEmpty()) {
+                        add(
+                            BlendUpNextTrackDto(
+                                trackId = item.mediaId,
+                                title = t,
+                                artists = item.mediaMetadata.artist?.toString()?.trim().orEmpty(),
+                                thumbnailUrl = item.mediaMetadata.artworkUri?.toString(),
+                                durationMs = 0L
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        return BlendNowPlayingPayload(
+            trackId = current.mediaId,
+            title = title,
+            artists = meta.artist?.toString()?.trim().orEmpty(),
+            thumbnailUrl = meta.artworkUri?.toString(),
+            durationMs = durationMs,
+            positionMs = positionMs,
+            isPlaying = player.isPlaying,
+            source = "youtube",
+            upNext = upNext
+        )
+    }
+
+    private fun scheduleLiveBlendPush(force: Boolean) {
+        val room = activeLiveBlendRoom ?: return
+        val secret = room.hostSecret?.takeIf { it.isNotBlank() } ?: return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastBlendPushAtMs < 650L) return
+        lastBlendPushAtMs = now
+
+        val snapshot = captureBlendNowPlayingSnapshot()
+        blendLiveSyncJob?.cancel()
+        blendLiveSyncJob = coroutineScope.launch(Dispatchers.IO) {
+            val result = BlendApiClient.pushLivePlayback(
+                serverUrl = room.serverUrl,
+                code = room.roomCode,
+                hostSecret = secret,
+                nowPlaying = snapshot
+            )
+            result.onSuccess { status ->
+                _liveBlendStatus.value = status
+                val skipTrackId = status.shouldSkipTrackId
+                if (
+                    snapshot != null &&
+                    skipTrackId != null &&
+                    skipTrackId == snapshot.trackId &&
+                    lastBlendSkippedTrackId != skipTrackId
+                ) {
+                    lastBlendSkippedTrackId = skipTrackId
+                    withContext(Dispatchers.Main) {
+                        if (
+                            activeLiveBlendRoom?.roomCode == room.roomCode &&
+                            player.currentMediaItem?.mediaId == skipTrackId
+                        ) {
+                            runCatching { player.forceSeekToNext() }
+                            runCatching { toast("Crowd voted to skip!") }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1633,6 +1783,20 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         val sleepTimerMillisLeft: StateFlow<Long?>?
             get() = timerJob?.millisLeft
+
+        val activeLiveBlendPlaylistId: StateFlow<Long?>
+            get() = _activeLiveBlendPlaylistId.asStateFlow()
+
+        val liveBlendStatus: StateFlow<BlendLiveStatusDto?>
+            get() = _liveBlendStatus.asStateFlow()
+
+        fun startLiveBlendSession(room: BlendRoom) {
+            startLiveBlendSessionInternal(room)
+        }
+
+        fun stopLiveBlendSession() {
+            stopLiveBlendSessionInternal(clearRemote = true)
+        }
 
         private var radioJob: Job? = null
 

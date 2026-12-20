@@ -1,4 +1,5 @@
 import {
+  DEFAULT_AVATAR,
   HAIR_COLORS,
   PANTS_COLORS,
   PROPS_MAP,
@@ -11,11 +12,12 @@ import {
   renderAvatarRigInner,
   renderAvatarSvg,
   saveAvatarConfig,
-} from "./avatar.js";
+} from "./avatar.js?v=live2";
 
 const STORAGE_THEME = "vimusic_blend_theme_v2";
 const STORAGE_NAME = "vimusic_blend_contributor_name";
 const STORAGE_TOKENS = "vimusic_blend_edit_tokens";
+const STORAGE_CLIENT_ID = "vimusic_blend_client_id";
 
 const homeView = document.getElementById("home-view");
 const roomFlow = document.getElementById("room-flow");
@@ -111,6 +113,22 @@ function getSavedName() {
 
 function saveName(name) {
   localStorage.setItem(STORAGE_NAME, name);
+}
+
+function getClientId() {
+  try {
+    let id = localStorage.getItem(STORAGE_CLIENT_ID);
+    if (id && /^[a-zA-Z0-9_-]{6,64}$/.test(id)) return id;
+    const raw =
+      typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID().replace(/-/g, "").slice(0, 16)
+        : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    id = `g_${raw}`;
+    localStorage.setItem(STORAGE_CLIENT_ID, id);
+    return id;
+  } catch {
+    return `g_${Math.random().toString(36).slice(2, 12)}`;
+  }
 }
 
 async function apiRequest(path, options = {}) {
@@ -334,6 +352,7 @@ async function initRoom(code) {
   const saveAvatarBtn = document.getElementById("save-avatar-btn");
 
   // App state
+  const myClientId = getClientId();
   let currentRoom = null;
   let currentScreen = "connect";
   let selectedService = "spotify";
@@ -341,13 +360,16 @@ async function initRoom(code) {
   let mixedQueue = [];
   let sharedMatchCount = 0;
   let nowPlayingIndex = 0;
-  const votes = {
-    cheer: false,
-    skip: false,
-    baseCheer: 2,
-    baseSkip: 1,
-    skipThreshold: 3,
-  };
+
+  // Live synced party state from /api/blends/<code>/live
+  let liveState = null;
+  let liveSyncedAtMs = Date.now();
+  let lastSubmissionSig = "";
+  let lastDanceFloorKey = "";
+  let lastSkipNotifiedTrackId = null;
+  let voteRequestInFlight = false;
+  let myLocalVote = null; // "cheer" | "skip" | null (optimistic override)
+  let myLocalVoteTrackKey = null;
 
   let myAvatar = loadSavedAvatar();
   let avatarDraft = { ...myAvatar };
@@ -651,6 +673,7 @@ async function initRoom(code) {
         p.lastPreviewedUrl = "";
         p.previewBox.classList.add("hidden");
         await loadRoom();
+        syncPresence({ includeAvatar: true });
         showToast(`Added "${data.submission.title}" to ${currentRoom.name}!`);
         showScreen("live");
       } catch (err) {
@@ -739,52 +762,143 @@ async function initRoom(code) {
     };
   }
 
-  function renderDanceFloor() {
+  function getActiveTrackKey() {
+    if (liveState?.isHostLive && liveState.nowPlaying?.trackId) {
+      return liveState.nowPlaying.trackId;
+    }
+    const previewTrack = mixedQueue[nowPlayingIndex];
+    if (previewTrack) {
+      return `preview:${normalizeTrackKey(previewTrack.title, previewTrack.artists)}`;
+    }
+    return `room:${code}`;
+  }
+
+  function getMyCurrentVote() {
+    const activeKey = getActiveTrackKey();
+    if (myLocalVoteTrackKey === activeKey && myLocalVote !== undefined) {
+      return myLocalVote;
+    }
+    if (liveState?.votes?.trackKey === activeKey) {
+      return liveState.votes.byClient?.[myClientId] || null;
+    }
+    return null;
+  }
+
+  function findMatchingMixedTrack(title, artists) {
+    const key = normalizeTrackKey(title, artists);
+    return mixedQueue.find((t) => normalizeTrackKey(t.title, t.artists) === key) || null;
+  }
+
+  function getMyDisplayName() {
+    return (myAvatar.name && myAvatar.name !== "You" ? myAvatar.name : getSavedName() || "You")
+      .trim()
+      .slice(0, 24) || "You";
+  }
+
+  function renderDanceFloor({ force = false } = {}) {
     if (!currentRoom) return;
 
-    const myName = (myAvatar.name || getSavedName() || "You").trim();
+    const myName = getMyDisplayName();
     const myKey = myName.toLowerCase();
-    const realGuests = getUniqueGuests(currentRoom).filter(
-      (n) => n.toLowerCase() !== myKey
-    );
+    const myVote = getMyCurrentVote();
 
     const hypeList = [];
     const gentleList = [];
     const sulkList = [];
+    const representedNames = new Set([myKey]);
 
-    // Distribute other room guests cleanly across tiers so the dance floor feels alive
-    realGuests.slice(0, 4).forEach((name, idx) => {
-      const av = createDeterministicAvatar(name, idx + 1);
-      if (idx === 0 || idx === 1) {
-        hypeList.push({ avatar: av, label: name, isYou: false, delay: idx * 180 });
-      } else if (idx === 2) {
-        gentleList.push({ avatar: av, label: name, isYou: false, delay: 90 });
-      } else {
-        sulkList.push({ avatar: av, label: name, isYou: false, delay: 0 });
-      }
-    });
-
-    // Place "You" on the tier driven by current vote (or avatar vibe if neutral)
-    const youTier = votes.cheer
-      ? "hype"
-      : votes.skip
-      ? "sulk"
-      : myAvatar.vibe === "cheer"
-      ? "hype"
-      : myAvatar.vibe === "skip"
-      ? "sulk"
-      : "gentle";
-
-    const youEntry = {
-      avatar: myAvatar,
-      label: myAvatar.name?.trim() || "You",
-      isYou: true,
-      delay: 60,
+    const placeEntry = (entry, tier) => {
+      if (tier === "hype") hypeList.push(entry);
+      else if (tier === "sulk") sulkList.push(entry);
+      else gentleList.push(entry);
     };
 
-    if (youTier === "hype") hypeList.push(youEntry);
-    else if (youTier === "sulk") sulkList.push(youEntry);
-    else gentleList.push(youEntry);
+    // 1. Place real synced room members from Supabase (with their customized 3D clay avatars!)
+    const serverMembers = Array.isArray(liveState?.members) ? liveState.members : [];
+    let otherCount = 0;
+    for (const member of serverMembers) {
+      if (member.clientId === myClientId) continue;
+      if (otherCount >= 6) break;
+      const label = (member.displayName || "Guest").trim();
+      representedNames.add(label.toLowerCase());
+      const hasCustom = member.avatar && Object.keys(member.avatar).length > 0;
+      const av = hasCustom
+        ? { ...DEFAULT_AVATAR, ...member.avatar, name: label }
+        : createDeterministicAvatar(label, otherCount + 1);
+      const tier =
+        member.currentVote === "cheer"
+          ? "hype"
+          : member.currentVote === "skip"
+          ? "sulk"
+          : av.vibe === "cheer"
+          ? "hype"
+          : av.vibe === "skip"
+          ? "sulk"
+          : "gentle";
+      placeEntry(
+        {
+          id: member.clientId,
+          avatar: av,
+          label,
+          isYou: false,
+          delay: (otherCount % 4) * 140,
+        },
+        tier
+      );
+      otherCount++;
+    }
+
+    // 2. Fill in playlist contributors who haven't joined the Live Room yet
+    const fallbackGuests = getUniqueGuests(currentRoom).filter(
+      (n) => !representedNames.has(n.toLowerCase())
+    );
+    for (const name of fallbackGuests) {
+      if (otherCount >= 6) break;
+      const av = createDeterministicAvatar(name, otherCount + 1);
+      placeEntry(
+        {
+          id: `sub:${name.toLowerCase()}`,
+          avatar: av,
+          label: name,
+          isYou: false,
+          delay: (otherCount % 4) * 140,
+        },
+        "gentle"
+      );
+      otherCount++;
+    }
+
+    // 3. Place "You" on the tier driven by your live vote (or avatar vibe if neutral)
+    const youTier =
+      myVote === "cheer"
+        ? "hype"
+        : myVote === "skip"
+        ? "sulk"
+        : myAvatar.vibe === "cheer"
+        ? "hype"
+        : myAvatar.vibe === "skip"
+        ? "sulk"
+        : "gentle";
+
+    placeEntry(
+      {
+        id: myClientId,
+        avatar: myAvatar,
+        label: myName,
+        isYou: true,
+        delay: 60,
+      },
+      youTier
+    );
+
+    // Avoid resetting CSS 3D animations if dancers & avatars haven't changed
+    const renderKey = JSON.stringify({
+      h: hypeList.map((e) => [e.id, e.label, e.avatar]),
+      g: gentleList.map((e) => [e.id, e.label, e.avatar]),
+      s: sulkList.map((e) => [e.id, e.label, e.avatar]),
+    });
+    if (!force && renderKey === lastDanceFloorKey) return;
+    lastDanceFloorKey = renderKey;
 
     const renderDancer = (entry, mode, slotId) => {
       const animClass =
@@ -799,7 +913,7 @@ async function initRoom(code) {
           : mode === "sulk"
           ? "shadow-3d-sulk"
           : "shadow-3d-gentle";
-      const propInfo = entry.isYou ? PROPS_MAP[entry.avatar.prop] : null;
+      const propInfo = entry.avatar?.prop ? PROPS_MAP[entry.avatar.prop] : null;
       const propHtml = propInfo
         ? `<span class="dancer-prop-mini prop-float" aria-hidden="true"><svg viewBox="0 0 24 24">${propInfo.svg}</svg></span>`
         : "";
@@ -830,65 +944,120 @@ async function initRoom(code) {
     }
   }
 
+  function updateLiveProgressBar() {
+    if (!liveState?.isHostLive || !liveState.nowPlaying) return;
+    const np = liveState.nowPlaying;
+    const durationMs = np.durationMs || 0;
+    const basePos = np.positionMs || 0;
+    const elapsedMs = np.isPlaying
+      ? Math.min(durationMs || basePos + 600000, basePos + Math.max(0, Date.now() - liveSyncedAtMs))
+      : basePos;
+
+    npTimeElapsed.textContent = formatDuration(elapsedMs) || "0:00";
+    if (durationMs > 0) {
+      npTimeTotal.textContent = formatDuration(durationMs);
+      const pct = Math.max(2, Math.min(100, (elapsedMs / durationMs) * 100));
+      npProgressFill.style.width = `${pct.toFixed(1)}%`;
+    } else {
+      npTimeTotal.textContent = np.isPlaying ? "LIVE" : "Paused";
+      npProgressFill.style.width = np.isPlaying ? "100%" : "25%";
+    }
+  }
+
   function renderNowPlayingAndVotes() {
     if (!currentRoom) return;
-    const currentTrack = mixedQueue[nowPlayingIndex] || null;
+    const hostLive = Boolean(liveState?.isHostLive && liveState.nowPlaying);
     const totalTrackCount = (currentRoom.submissions || []).reduce(
       (sum, s) => sum + (s.trackCount || s.tracks?.length || 0),
       0
     );
 
-    if (currentTrack) {
-      npPickerInitial.textContent = getInitial(currentTrack.picker);
-      npPickerLabel.textContent = `Picked by ${currentTrack.picker}`;
-      npSourcePill.textContent = currentTrack.source === "spotify" ? "Spotify" : "YouTube Music";
-      npTrackTitle.textContent = currentTrack.title;
-      npTrackArtist.textContent = currentTrack.artists || "Mixed in ViMusic Blend";
-      if (currentTrack.thumbnailUrl) {
-        npArt.innerHTML = `<img src="${escapeHtml(currentTrack.thumbnailUrl)}" alt="" />`;
+    if (hostLive) {
+      const np = liveState.nowPlaying;
+      const matched = findMatchingMixedTrack(np.title, np.artists);
+      const picker = np.pickerName || matched?.picker || currentRoom.hostName;
+      npPickerInitial.textContent = getInitial(picker);
+      npPickerLabel.textContent = np.pickerName || matched?.picker
+        ? `Picked by ${picker}`
+        : `Live on ${currentRoom.hostName}'s ViMusic`;
+      npSourcePill.textContent = np.isPlaying ? "ViMusic Live" : "Paused";
+      npTrackTitle.textContent = np.title;
+      npTrackArtist.textContent = np.artists || `Playing on ${currentRoom.hostName}'s ViMusic`;
+      if (np.thumbnailUrl) {
+        npArt.innerHTML = `<img src="${escapeHtml(np.thumbnailUrl)}" alt="" />`;
       } else {
         npArt.innerHTML = `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 14.5c-2.49 0-4.5-2.01-4.5-4.5S9.51 7.5 12 7.5s4.5 2.01 4.5 4.5-2.01 4.5-4.5 4.5zm0-5.5c-.55 0-1 .45-1 1s.45 1 1 1 1-.45 1-1-.45-1-1-1z"/></svg>`;
       }
-      const totalMs = currentTrack.durationMs || 222000;
-      npTimeTotal.textContent = formatDuration(totalMs) || "3:42";
-      npTimeElapsed.textContent = formatDuration(Math.round(totalMs * 0.46)) || "1:42";
-      npProgressFill.style.width = "46%";
-    } else if ((currentRoom.submissions || []).length > 0) {
-      const firstSub = currentRoom.submissions[0];
-      npPickerInitial.textContent = getInitial(firstSub.contributorName);
-      npPickerLabel.textContent = `Picked by ${firstSub.contributorName}`;
-      npSourcePill.textContent = firstSub.source === "spotify" ? "Spotify" : "YouTube Music";
-      npTrackTitle.textContent = firstSub.title;
-      npTrackArtist.textContent = `Synced live on ${currentRoom.hostName}'s ViMusic`;
-      if (firstSub.thumbnailUrl) {
-        npArt.innerHTML = `<img src="${escapeHtml(firstSub.thumbnailUrl)}" alt="" />`;
-      }
-      npTimeElapsed.textContent = "LIVE";
-      npTimeTotal.textContent =
-        firstSub.trackCount > 0 ? `${firstSub.trackCount} tracks` : "Ready";
-      npProgressFill.style.width = "100%";
+      updateLiveProgressBar();
     } else {
-      npPickerInitial.textContent = getInitial(currentRoom.hostName);
-      npPickerLabel.textContent = `Hosted by ${currentRoom.hostName}`;
-      npSourcePill.textContent = "ViMusic";
-      npTrackTitle.textContent = `${currentRoom.hostName}'s Favorites`;
-      npTrackArtist.textContent = "Add a Spotify or YouTube Music playlist to blend";
-      npTimeElapsed.textContent = "0:00";
-      npTimeTotal.textContent = "Ready";
-      npProgressFill.style.width = "20%";
+      const currentTrack = mixedQueue[nowPlayingIndex] || null;
+      if (currentTrack) {
+        npPickerInitial.textContent = getInitial(currentTrack.picker);
+        npPickerLabel.textContent = `Picked by ${currentTrack.picker}`;
+        npSourcePill.textContent = currentTrack.source === "spotify" ? "Spotify" : "YouTube Music";
+        npTrackTitle.textContent = currentTrack.title;
+        npTrackArtist.textContent = currentTrack.artists || "Mixed in ViMusic Blend";
+        if (currentTrack.thumbnailUrl) {
+          npArt.innerHTML = `<img src="${escapeHtml(currentTrack.thumbnailUrl)}" alt="" />`;
+        } else {
+          npArt.innerHTML = `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 14.5c-2.49 0-4.5-2.01-4.5-4.5S9.51 7.5 12 7.5s4.5 2.01 4.5 4.5-2.01 4.5-4.5 4.5zm0-5.5c-.55 0-1 .45-1 1s.45 1 1 1 1-.45 1-1-.45-1-1-1z"/></svg>`;
+        }
+        const totalMs = currentTrack.durationMs || 222000;
+        npTimeTotal.textContent = formatDuration(totalMs) || "3:42";
+        npTimeElapsed.textContent = "Preview";
+        npProgressFill.style.width = "35%";
+      } else if ((currentRoom.submissions || []).length > 0) {
+        const subCount = currentRoom.submissions.length;
+        npPickerInitial.textContent = getInitial(currentRoom.hostName);
+        npPickerLabel.textContent = `Hosted by ${currentRoom.hostName}`;
+        npSourcePill.textContent = "Standby";
+        npTrackTitle.textContent = `Waiting for ${currentRoom.hostName}'s ViMusic`;
+        npTrackArtist.textContent = `Play this Blend in ViMusic to sync live · ${subCount} guest playlist${subCount === 1 ? "" : "s"} ready`;
+        npArt.innerHTML = `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 14.5c-2.49 0-4.5-2.01-4.5-4.5S9.51 7.5 12 7.5s4.5 2.01 4.5 4.5-2.01 4.5-4.5 4.5zm0-5.5c-.55 0-1 .45-1 1s.45 1 1 1 1-.45 1-1-.45-1-1-1z"/></svg>`;
+        npTimeElapsed.textContent = "STANDBY";
+        npTimeTotal.textContent = "Ready";
+        npProgressFill.style.width = "100%";
+      } else {
+        npPickerInitial.textContent = getInitial(currentRoom.hostName);
+        npPickerLabel.textContent = `Hosted by ${currentRoom.hostName}`;
+        npSourcePill.textContent = "ViMusic";
+        npTrackTitle.textContent = `${currentRoom.hostName}'s Favorites`;
+        npTrackArtist.textContent = "Add a Spotify or YouTube Music playlist to blend";
+        npTimeElapsed.textContent = "0:00";
+        npTimeTotal.textContent = "Ready";
+        npProgressFill.style.width = "20%";
+      }
     }
 
-    const cheerTotal = votes.baseCheer + (votes.cheer ? 1 : 0);
-    const skipTotal = votes.baseSkip + (votes.skip ? 1 : 0);
-    btnCheer.setAttribute("aria-pressed", String(votes.cheer));
-    btnSkip.setAttribute("aria-pressed", String(votes.skip));
+    // Compute live Cheer / Skip totals (with optimistic local override)
+    const activeKey = getActiveTrackKey();
+    const serverVotes = liveState?.votes?.trackKey === activeKey ? liveState.votes : null;
+    const serverMyVote = serverVotes?.byClient?.[myClientId] || null;
+    const myVote = getMyCurrentVote();
+
+    let cheerTotal = serverVotes ? serverVotes.cheerCount : 0;
+    let skipTotal = serverVotes ? serverVotes.skipCount : 0;
+    if (myLocalVoteTrackKey === activeKey && myVote !== serverMyVote) {
+      if (serverMyVote === "cheer") cheerTotal = Math.max(0, cheerTotal - 1);
+      if (serverMyVote === "skip") skipTotal = Math.max(0, skipTotal - 1);
+      if (myVote === "cheer") cheerTotal += 1;
+      if (myVote === "skip") skipTotal += 1;
+    }
+    const skipThreshold = serverVotes?.skipThreshold || Math.max(1, liveState?.votes?.skipThreshold || 1);
+
+    btnCheer.setAttribute("aria-pressed", String(myVote === "cheer"));
+    btnSkip.setAttribute("aria-pressed", String(myVote === "skip"));
     cheerLabel.textContent = `Cheer · ${cheerTotal}`;
-    skipLabel.textContent = `Skip · ${skipTotal}/${votes.skipThreshold}`;
+    skipLabel.textContent = `Skip · ${skipTotal}/${skipThreshold}`;
 
     const totalPlaylists = (currentRoom.submissions?.length || 0) + 1;
     if (liveSubTab === "up-next") {
       const parts = [];
-      if (totalTrackCount > 0) parts.push(`${totalTrackCount} tracks`);
+      if (hostLive && liveState.nowPlaying.upNext?.length > 0) {
+        parts.push("Live queue");
+      } else if (totalTrackCount > 0) {
+        parts.push(`${totalTrackCount} tracks`);
+      }
       if (sharedMatchCount > 0) {
         parts.push(`${sharedMatchCount} match${sharedMatchCount === 1 ? "" : "es"}`);
       }
@@ -903,15 +1072,34 @@ async function initRoom(code) {
     if (!currentRoom) return;
     const myName = (myAvatar.name || getSavedName() || "").trim().toLowerCase();
 
-    // Up Next list
-    const upcoming = mixedQueue.slice(nowPlayingIndex + 1, nowPlayingIndex + 7);
+    // Up Next list: prefer host's REAL live ViMusic queue when broadcasting!
+    const liveUpNext =
+      liveState?.isHostLive && Array.isArray(liveState.nowPlaying?.upNext) && liveState.nowPlaying.upNext.length > 0
+        ? liveState.nowPlaying.upNext.map((t) => {
+            const matched = findMatchingMixedTrack(t.title, t.artists);
+            return {
+              title: t.title,
+              artists: t.artists || "",
+              picker: matched?.picker || currentRoom.hostName,
+              source: matched?.source || "vimusic",
+              isMatch: Boolean(matched?.isMatch),
+            };
+          })
+        : null;
+
+    const upcoming = liveUpNext || mixedQueue.slice(nowPlayingIndex + 1, nowPlayingIndex + 7);
     if (upcoming.length > 0) {
       upNextList.innerHTML = upcoming
         .map((track, idx) => {
           const isMe = myName && track.picker.toLowerCase() === myName;
           const badgeTone = isMe ? "av-tone-2" : `av-tone-${(idx + 1) % 4}`;
           const badgeText = isMe ? "You" : getInitial(track.picker);
-          const sourceLabel = track.source === "spotify" ? "Spotify" : "YouTube Music";
+          const sourceLabel =
+            track.source === "spotify"
+              ? "Spotify"
+              : track.source === "youtube"
+              ? "YouTube Music"
+              : "ViMusic";
           const subText = [
             track.artists,
             `From ${isMe ? "You" : track.picker} (${sourceLabel})`,
@@ -1032,33 +1220,145 @@ async function initRoom(code) {
   function renderLiveRoom() {
     if (!currentRoom) return;
     liveRoomTitle.textContent = currentRoom.name;
-    liveRoomSubtitle.textContent = `Playing on ${currentRoom.hostName}'s ViMusic · Vote to cheer or skip`;
+    const onlineCount = Math.max(1, liveState?.onlineCount || 1);
+    if (liveState?.isHostLive && liveState.nowPlaying) {
+      const stateWord = liveState.nowPlaying.isPlaying ? "Live on" : "Paused on";
+      liveRoomSubtitle.textContent = `${stateWord} ${currentRoom.hostName}'s ViMusic · ${onlineCount} on the floor`;
+    } else {
+      liveRoomSubtitle.textContent = `Waiting for ${currentRoom.hostName}'s ViMusic · Vote to cheer or skip`;
+    }
     liveAddPlaylistBtn.disabled = Boolean(currentRoom.locked);
     renderDanceFloor();
     renderNowPlayingAndVotes();
     renderQueueAndPlaylists();
   }
 
-  function toggleVote(type) {
-    if (type === "cheer") {
-      votes.cheer = !votes.cheer;
-      if (votes.cheer) votes.skip = false;
-    } else {
-      votes.skip = !votes.skip;
-      if (votes.skip) votes.cheer = false;
+  function applyLiveSnapshot(nextLive) {
+    if (!nextLive) return;
+    const prevTrackId = liveState?.nowPlaying?.trackId || null;
+    liveState = nextLive;
+    liveSyncedAtMs = Date.now();
+
+    const nextTrackId = nextLive.nowPlaying?.trackId || null;
+    if (nextTrackId && nextTrackId !== prevTrackId) {
+      myLocalVote = null;
+      myLocalVoteTrackKey = nextTrackId;
     }
 
-    // If skip reaches threshold and we have more queued tracks, preview next track!
-    if (votes.skip && votes.baseSkip + 1 >= votes.skipThreshold && mixedQueue.length > 1) {
-      nowPlayingIndex = (nowPlayingIndex + 1) % mixedQueue.length;
-      votes.skip = false;
-      votes.cheer = false;
-      showToast("Skipped to next track in preview");
+    if (
+      nextLive.isHostLive &&
+      nextLive.skipCommand?.trackId &&
+      nextLive.skipCommand.trackId === nextTrackId &&
+      lastSkipNotifiedTrackId !== nextTrackId
+    ) {
+      lastSkipNotifiedTrackId = nextTrackId;
+      showToast(`Crowd voted skip — signaling ${currentRoom?.hostName || "Host"}'s ViMusic`);
     }
 
+    // Update topbar guest count cleanly with live members + contributors
+    if (currentRoom) {
+      const guestNames = new Set(getUniqueGuests(currentRoom).map((n) => n.toLowerCase()));
+      for (const m of nextLive.members || []) {
+        if (m.displayName) guestNames.add(m.displayName.trim().toLowerCase());
+      }
+      const totalGuests = Math.max(guestNames.size, nextLive.onlineCount || 1);
+      roomGuestsText.textContent = `${totalGuests} Guest${totalGuests === 1 ? "" : "s"}`;
+    }
+
+    // Auto-reload room submissions when another guest adds or removes a playlist
+    const subSig = `${nextLive.room?.submissionCount ?? 0}:${nextLive.room?.latestSubmissionAt ?? ""}`;
+    if (lastSubmissionSig && subSig !== lastSubmissionSig) {
+      lastSubmissionSig = subSig;
+      loadRoom({ silent: true });
+    } else if (!lastSubmissionSig) {
+      lastSubmissionSig = subSig;
+    }
+
+    if (currentRoom) {
+      renderLiveRoom();
+    }
+  }
+
+  async function syncPresence({ includeAvatar = false } = {}) {
+    try {
+      const payload = {
+        action: includeAvatar ? "avatar" : "presence",
+        clientId: myClientId,
+        displayName: getMyDisplayName(),
+      };
+      if (includeAvatar) {
+        payload.avatar = myAvatar;
+      }
+      const live = await apiRequest(`/api/blends/${encodeURIComponent(code)}/live`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      applyLiveSnapshot(live);
+    } catch {
+      // Transient network hiccup — next poll will recover
+    }
+  }
+
+  async function pollLiveState() {
+    if (document.hidden) return;
+    try {
+      const trackKey = getActiveTrackKey();
+      const live = await apiRequest(
+        `/api/blends/${encodeURIComponent(code)}/live?trackKey=${encodeURIComponent(trackKey)}`
+      );
+      applyLiveSnapshot(live);
+    } catch {
+      // Ignore transient poll errors
+    }
+  }
+
+  async function toggleVote(type) {
+    if (voteRequestInFlight) return;
+    const activeKey = getActiveTrackKey();
+    const currentVote = getMyCurrentVote();
+    const nextVote = currentVote === type ? null : type;
+
+    // Optimistic UI update
+    myLocalVote = nextVote;
+    myLocalVoteTrackKey = activeKey;
     renderDanceFloor();
     renderNowPlayingAndVotes();
-    renderQueueAndPlaylists();
+
+    voteRequestInFlight = true;
+    try {
+      const live = await apiRequest(`/api/blends/${encodeURIComponent(code)}/live`, {
+        method: "POST",
+        body: JSON.stringify({
+          action: "vote",
+          clientId: myClientId,
+          displayName: getMyDisplayName(),
+          avatar: myAvatar,
+          trackKey: activeKey,
+          vote: nextVote,
+        }),
+      });
+      myLocalVote = live.votes?.byClient?.[myClientId] || null;
+      myLocalVoteTrackKey = live.votes?.trackKey || activeKey;
+      applyLiveSnapshot(live);
+
+      // In preview mode (host not currently broadcasting), advance local preview when skip threshold hits
+      if (
+        !live.isHostLive &&
+        nextVote === "skip" &&
+        live.votes?.skipTriggered &&
+        mixedQueue.length > 1
+      ) {
+        nowPlayingIndex = (nowPlayingIndex + 1) % mixedQueue.length;
+        myLocalVote = null;
+        myLocalVoteTrackKey = getActiveTrackKey();
+        showToast("Skipped to next track in preview");
+        renderLiveRoom();
+      }
+    } catch (err) {
+      showToast(err.message || "Could not sync vote");
+    } finally {
+      voteRequestInFlight = false;
+    }
   }
 
   btnCheer.addEventListener("click", () => toggleVote("cheer"));
@@ -1371,7 +1671,7 @@ async function initRoom(code) {
     renderAvatarStudio();
   });
 
-  saveAvatarBtn.addEventListener("click", () => {
+  saveAvatarBtn.addEventListener("click", async () => {
     myAvatar = { ...avatarDraft, name: avatarDraft.name?.trim() || "You" };
     saveAvatarConfig(myAvatar);
     if (myAvatar.name !== "You") {
@@ -1379,9 +1679,15 @@ async function initRoom(code) {
       paths.spotify.nameInput.value = myAvatar.name;
       paths.youtube.nameInput.value = myAvatar.name;
     }
-    votes.cheer = myAvatar.vibe === "cheer";
-    votes.skip = myAvatar.vibe === "skip";
-    showToast("Avatar saved to the dance floor!");
+    saveAvatarBtn.disabled = true;
+    saveAvatarBtn.textContent = "Joining Dance Floor...";
+    try {
+      await syncPresence({ includeAvatar: true });
+      showToast("Avatar synced live to the dance floor!");
+    } finally {
+      saveAvatarBtn.disabled = false;
+      saveAvatarBtn.textContent = "Save & Join Dance Floor";
+    }
     showScreen("live");
   });
 
@@ -1446,11 +1752,12 @@ async function initRoom(code) {
     renderLiveRoom();
   }
 
-  async function loadRoom() {
+  async function loadRoom({ silent = false } = {}) {
     try {
       const room = await apiRequest(`/api/blends/${encodeURIComponent(code)}`);
       renderRoom(room);
     } catch (err) {
+      if (silent) return;
       roomFlow.classList.add("hidden");
       errorView.classList.remove("hidden");
       document.getElementById("error-title").textContent = "Blend not found";
@@ -1458,7 +1765,21 @@ async function initRoom(code) {
     }
   }
 
-  await loadRoom();
+  // Fetch room data AND live playback state in parallel so the live track renders immediately
+  await Promise.all([loadRoom(), syncPresence({ includeAvatar: true })]);
+
+  // Start real-time party sync (shared avatars, live Cheer/Skip votes, host Now Playing)
+  setInterval(pollLiveState, 3000);
+  setInterval(() => {
+    if (!document.hidden) syncPresence({ includeAvatar: false });
+  }, 30000);
+  setInterval(updateLiveProgressBar, 500);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+      pollLiveState();
+      syncPresence({ includeAvatar: false });
+    }
+  });
 
   const initialHash = window.location.hash.replace(/^#/, "");
   if (screens[initialHash]) {

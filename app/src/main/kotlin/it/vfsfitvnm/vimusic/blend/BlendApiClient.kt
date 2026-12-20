@@ -40,6 +40,35 @@ data class BlendRoomDto(
     val submissions: List<BlendSubmissionDto> = emptyList()
 )
 
+data class BlendUpNextTrackDto(
+    val trackId: String,
+    val title: String,
+    val artists: String,
+    val thumbnailUrl: String?,
+    val durationMs: Long
+)
+
+data class BlendNowPlayingPayload(
+    val trackId: String,
+    val title: String,
+    val artists: String,
+    val thumbnailUrl: String?,
+    val durationMs: Long,
+    val positionMs: Long,
+    val isPlaying: Boolean,
+    val source: String = "youtube",
+    val upNext: List<BlendUpNextTrackDto> = emptyList()
+)
+
+data class BlendLiveStatusDto(
+    val shouldSkipTrackId: String?,
+    val cheerCount: Int,
+    val skipCount: Int,
+    val skipThreshold: Int,
+    val onlineCount: Int,
+    val submissionCount: Int
+)
+
 object BlendApiClient {
     const val DEFAULT_SERVER_URL = "https://vimusic-blend.vercel.app"
     private const val TIMEOUT_MS = 20_000
@@ -158,6 +187,74 @@ object BlendApiClient {
                 headers = mapOf("X-Host-Secret" to hostSecret)
             )
             Unit
+        }
+    }
+
+    suspend fun pushLivePlayback(
+        serverUrl: String,
+        code: String,
+        hostSecret: String,
+        nowPlaying: BlendNowPlayingPayload?
+    ): Result<BlendLiveStatusDto> = withContext(Dispatchers.IO) {
+        runCatching {
+            val base = normalizeServerUrl(serverUrl)
+            require(base.isNotEmpty()) { "Blend server URL is missing." }
+
+            val encodedCode = URLEncoder.encode(code.trim().lowercase(), "UTF-8")
+            val payload = JSONObject().apply {
+                put("action", "playback")
+                if (nowPlaying == null) {
+                    put("nowPlaying", JSONObject.NULL)
+                } else {
+                    val npJson = JSONObject().apply {
+                        put("trackId", nowPlaying.trackId)
+                        put("title", nowPlaying.title)
+                        put("artists", nowPlaying.artists)
+                        if (nowPlaying.thumbnailUrl != null) {
+                            put("thumbnailUrl", nowPlaying.thumbnailUrl)
+                        }
+                        put("durationMs", nowPlaying.durationMs.coerceAtLeast(0L))
+                        put("positionMs", nowPlaying.positionMs.coerceAtLeast(0L))
+                        put("isPlaying", nowPlaying.isPlaying)
+                        put("source", nowPlaying.source)
+                        val upNextArr = JSONArray()
+                        for (item in nowPlaying.upNext.take(8)) {
+                            upNextArr.put(
+                                JSONObject().apply {
+                                    put("trackId", item.trackId)
+                                    put("title", item.title)
+                                    put("artists", item.artists)
+                                    if (item.thumbnailUrl != null) {
+                                        put("thumbnailUrl", item.thumbnailUrl)
+                                    }
+                                    put("durationMs", item.durationMs.coerceAtLeast(0L))
+                                }
+                            )
+                        }
+                        put("upNext", upNextArr)
+                    }
+                    put("nowPlaying", npJson)
+                }
+            }
+
+            val json = requestJson(
+                method = "POST",
+                url = "$base/api/blends/$encodedCode/live",
+                body = payload,
+                headers = mapOf("X-Host-Secret" to hostSecret)
+            )
+
+            val skipCmd = json.optJSONObject("skipCommand")
+            val votesObj = json.optJSONObject("votes")
+            val roomObj = json.optJSONObject("room")
+            BlendLiveStatusDto(
+                shouldSkipTrackId = skipCmd?.optString("trackId")?.takeIf { it.isNotBlank() && it != "null" },
+                cheerCount = votesObj?.optInt("cheerCount", 0) ?: 0,
+                skipCount = votesObj?.optInt("skipCount", 0) ?: 0,
+                skipThreshold = votesObj?.optInt("skipThreshold", 1) ?: 1,
+                onlineCount = json.optInt("onlineCount", 1),
+                submissionCount = roomObj?.optInt("submissionCount", 0) ?: 0
+            )
         }
     }
 

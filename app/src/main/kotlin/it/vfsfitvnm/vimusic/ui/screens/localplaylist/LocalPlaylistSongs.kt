@@ -4,6 +4,8 @@ import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +25,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.ripple.rememberRipple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -114,6 +117,10 @@ fun LocalPlaylistSongs(
     var isSyncingBlend by rememberSaveable { mutableStateOf(false) }
     var syncStatusText by rememberSaveable { mutableStateOf<String?>(null) }
     var isPickingHostSource by rememberSaveable { mutableStateOf(false) }
+
+    val activeLiveBlendPlaylistId = binder?.activeLiveBlendPlaylistId?.collectAsState()?.value
+    val liveBlendStatus = binder?.liveBlendStatus?.collectAsState()?.value
+    val isThisBlendLive = blendRoom != null && activeLiveBlendPlaylistId == playlistId
 
     fun triggerBlendSync() {
         if (isSyncingBlend) return
@@ -254,6 +261,9 @@ fun LocalPlaylistSongs(
                                 ?.map(Song::asMediaItem)
                                 ?.let { mediaItems ->
                                     binder?.player?.enqueue(mediaItems)
+                                    blendRoom?.takeIf { !it.hostSecret.isNullOrBlank() }?.let { room ->
+                                        binder?.startLiveBlendSession(room)
+                                    }
                                 }
                         }
                     )
@@ -385,8 +395,15 @@ fun LocalPlaylistSongs(
                             .background(colorPalette.background1, RoundedCornerShape(12.dp))
                             .padding(horizontal = 14.dp, vertical = 12.dp)
                     ) {
+                        val liveLine = if (isThisBlendLive) {
+                            liveBlendStatus?.let { st ->
+                                "LIVE • ${st.onlineCount} online • Cheer ${st.cheerCount} • Skip ${st.skipCount}/${st.skipThreshold}"
+                            } ?: "LIVE • Syncing Now Playing to Blend room"
+                        } else null
+
                         BasicText(
                             text = syncStatusText
+                                ?: liveLine
                                 ?: room.contributorSummary?.let { "Blend • $it" }
                                 ?: "Blend • Share link so friends can add playlists",
                             style = typography.xxs.medium,
@@ -396,13 +413,29 @@ fun LocalPlaylistSongs(
 
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.horizontalScroll(rememberScrollState())
                         ) {
                             SecondaryTextButton(
                                 text = if (isSyncingBlend) "Syncing..." else "Sync",
                                 enabled = !isSyncingBlend,
                                 onClick = { triggerBlendSync() }
                             )
+
+                            if (!room.hostSecret.isNullOrBlank()) {
+                                SecondaryTextButton(
+                                    text = if (isThisBlendLive) "Stop live" else "Go live",
+                                    onClick = {
+                                        if (isThisBlendLive) {
+                                            binder?.stopLiveBlendSession()
+                                            context.toast("Live Blend broadcast stopped")
+                                        } else {
+                                            binder?.startLiveBlendSession(room)
+                                            context.toast("Live Now Playing sync started")
+                                        }
+                                    }
+                                )
+                            }
 
                             SecondaryTextButton(
                                 text = "Share link",
@@ -463,6 +496,9 @@ fun LocalPlaylistSongs(
                                     ?.let { mediaItems ->
                                         binder?.stopRadio()
                                         binder?.player?.forcePlayAtIndex(mediaItems, index)
+                                        blendRoom?.takeIf { !it.hostSecret.isNullOrBlank() }?.let { room ->
+                                            binder?.startLiveBlendSession(room)
+                                        }
                                     }
                             }
                         )
@@ -483,6 +519,9 @@ fun LocalPlaylistSongs(
                         binder?.player?.forcePlayFromBeginning(
                             songs.shuffled().map(Song::asMediaItem)
                         )
+                        blendRoom?.takeIf { !it.hostSecret.isNullOrBlank() }?.let { room ->
+                            binder?.startLiveBlendSession(room)
+                        }
                     }
                 }
             }

@@ -9,8 +9,18 @@ CREATE TABLE IF NOT EXISTS public.blend_rooms (
     host_name TEXT NOT NULL DEFAULT 'Host' CHECK (char_length(trim(host_name)) BETWEEN 1 AND 40),
     host_secret TEXT NOT NULL,
     locked BOOLEAN NOT NULL DEFAULT FALSE,
+    now_playing JSONB,
+    now_playing_updated_at TIMESTAMPTZ,
+    skip_command_track_id TEXT,
+    skip_command_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Idempotent column additions for existing deployments
+ALTER TABLE public.blend_rooms ADD COLUMN IF NOT EXISTS now_playing JSONB;
+ALTER TABLE public.blend_rooms ADD COLUMN IF NOT EXISTS now_playing_updated_at TIMESTAMPTZ;
+ALTER TABLE public.blend_rooms ADD COLUMN IF NOT EXISTS skip_command_track_id TEXT;
+ALTER TABLE public.blend_rooms ADD COLUMN IF NOT EXISTS skip_command_at TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS public.blend_submissions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -52,8 +62,49 @@ CREATE TRIGGER trg_blend_submissions_updated_at
     FOR EACH ROW
     EXECUTE FUNCTION public.set_blend_updated_at();
 
+CREATE TABLE IF NOT EXISTS public.blend_members (
+    room_code TEXT NOT NULL REFERENCES public.blend_rooms(code) ON DELETE CASCADE,
+    client_id TEXT NOT NULL CHECK (char_length(trim(client_id)) BETWEEN 4 AND 64),
+    display_name TEXT NOT NULL CHECK (char_length(trim(display_name)) BETWEEN 1 AND 24),
+    avatar JSONB NOT NULL DEFAULT '{}'::jsonb,
+    is_host BOOLEAN NOT NULL DEFAULT FALSE,
+    last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (room_code, client_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_blend_members_room_seen
+    ON public.blend_members (room_code, last_seen_at DESC);
+
+DROP TRIGGER IF EXISTS trg_blend_members_updated_at ON public.blend_members;
+CREATE TRIGGER trg_blend_members_updated_at
+    BEFORE UPDATE ON public.blend_members
+    FOR EACH ROW
+    EXECUTE FUNCTION public.set_blend_updated_at();
+
+CREATE TABLE IF NOT EXISTS public.blend_votes (
+    room_code TEXT NOT NULL REFERENCES public.blend_rooms(code) ON DELETE CASCADE,
+    client_id TEXT NOT NULL CHECK (char_length(trim(client_id)) BETWEEN 4 AND 64),
+    track_key TEXT NOT NULL CHECK (char_length(trim(track_key)) BETWEEN 1 AND 160),
+    vote TEXT NOT NULL CHECK (vote IN ('cheer', 'skip')),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (room_code, client_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_blend_votes_room_track
+    ON public.blend_votes (room_code, track_key);
+
+DROP TRIGGER IF EXISTS trg_blend_votes_updated_at ON public.blend_votes;
+CREATE TRIGGER trg_blend_votes_updated_at
+    BEFORE UPDATE ON public.blend_votes
+    FOR EACH ROW
+    EXECUTE FUNCTION public.set_blend_updated_at();
+
 -- Enable RLS with deny-all default for anon/authenticated roles.
 -- All reads and writes go through the serverless API using service_role,
 -- ensuring host_secret and edit_token are never exposed directly.
 ALTER TABLE public.blend_rooms ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.blend_submissions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.blend_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.blend_votes ENABLE ROW LEVEL SECURITY;
