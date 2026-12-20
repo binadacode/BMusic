@@ -130,7 +130,10 @@ fun LocalPlaylistSongs(
                     val sharedNote = if (summary.sharedSongs > 0) {
                         " (${summary.sharedSongs} shared)"
                     } else ""
-                    context.toast("Blend synced: ${summary.totalSongs} songs$sharedNote")
+                    val emptyNote = if (summary.emptySubmissions.isNotEmpty()) {
+                        " • Couldn't load: ${summary.emptySubmissions.joinToString(", ")}"
+                    } else ""
+                    context.toast("Blend synced: ${summary.totalSongs} songs$sharedNote$emptyNote")
                 },
                 onFailure = { err ->
                     context.toast(err.message ?: "Failed to sync Blend")

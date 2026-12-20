@@ -28,7 +28,8 @@ data class BlendSyncSummary(
     val totalSongs: Int,
     val sharedSongs: Int,
     val contributorCount: Int,
-    val unmatchedSpotifyTracks: Int
+    val unmatchedSpotifyTracks: Int,
+    val emptySubmissions: List<String> = emptyList()
 )
 
 object BlendSyncManager {
@@ -51,6 +52,7 @@ object BlendSyncManager {
 
             val buckets = ArrayList<ContributorBucket>()
             var unmatchedSpotify = 0
+            val emptySubmissions = ArrayList<String>()
 
             // 1. Host's own local playlist is 1st by default (Favorites unless changed)
             val hostSongs: List<Song> = when (room.hostSourceType) {
@@ -116,6 +118,10 @@ object BlendSyncManager {
                                 ?.items
                                 .orEmpty()
 
+                            if (items.isEmpty()) {
+                                emptySubmissions.add(sub.title)
+                            }
+
                             for (item in items) {
                                 val mediaItem = item.asMediaItem
                                 Database.insert(mediaItem)
@@ -147,12 +153,17 @@ object BlendSyncManager {
                                 }.awaitAll()
                             }
 
+                            var matchedCount = 0
                             for (item in matched) {
                                 if (item != null) {
                                     contributorTracks.add(item)
+                                    matchedCount++
                                 } else {
                                     unmatchedSpotify++
                                 }
+                            }
+                            if (matchedCount == 0) {
+                                emptySubmissions.add(sub.title)
                             }
                         }
                     }
@@ -203,7 +214,8 @@ object BlendSyncManager {
                 totalSongs = mix.songIds.size,
                 sharedSongs = mix.sharedSongCount,
                 contributorCount = mix.contributorNames.size,
-                unmatchedSpotifyTracks = unmatchedSpotify
+                unmatchedSpotifyTracks = unmatchedSpotify,
+                emptySubmissions = emptySubmissions
             )
         }
     }

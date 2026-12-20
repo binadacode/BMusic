@@ -13,8 +13,20 @@ data class BrowseResponse(
     @Serializable
     data class Contents(
         val singleColumnBrowseResultsRenderer: Tabs?,
+        val twoColumnBrowseResultsRenderer: TwoColumnBrowseResultsRenderer? = null,
         val sectionListRenderer: SectionListRenderer?,
-    )
+    ) {
+        @Serializable
+        data class TwoColumnBrowseResultsRenderer(
+            val tabs: List<Tabs.Tab>? = null,
+            val secondaryContents: SecondaryContents? = null,
+        ) {
+            @Serializable
+            data class SecondaryContents(
+                val sectionListRenderer: SectionListRenderer? = null,
+            )
+        }
+    }
 
     @Serializable
     data class Header @OptIn(ExperimentalSerializationApi::class) constructor(

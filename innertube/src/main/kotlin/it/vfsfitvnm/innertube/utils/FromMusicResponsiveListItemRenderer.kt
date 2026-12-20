@@ -2,8 +2,6 @@ package it.vfsfitvnm.innertube.utils
 
 import it.vfsfitvnm.innertube.Innertube
 import it.vfsfitvnm.innertube.models.MusicResponsiveListItemRenderer
-import it.vfsfitvnm.innertube.models.NavigationEndpoint
-import it.vfsfitvnm.innertube.models.Runs
 
 fun Innertube.SongItem.Companion.from(renderer: MusicResponsiveListItemRenderer): Innertube.SongItem? {
     return Innertube.SongItem(
@@ -14,14 +12,24 @@ fun Innertube.SongItem.Companion.from(renderer: MusicResponsiveListItemRenderer)
             ?.text
             ?.runs
             ?.getOrNull(0)
-            ?.let(Innertube::Info),
+            ?.let { run ->
+                Innertube.Info(
+                    name = run.text,
+                    endpoint = run.navigationEndpoint?.watchEndpoint
+                )
+            },
         authors = renderer
             .flexColumns
             .getOrNull(1)
             ?.musicResponsiveListItemFlexColumnRenderer
             ?.text
             ?.runs
-            ?.map<Runs.Run, Innertube.Info<NavigationEndpoint.Endpoint.Browse>>(Innertube::Info)
+            ?.map { run ->
+                Innertube.Info(
+                    name = run.text,
+                    endpoint = run.navigationEndpoint?.browseEndpoint
+                )
+            }
             ?.takeIf(List<Any>::isNotEmpty),
         durationText = renderer
             .fixedColumns
@@ -38,7 +46,12 @@ fun Innertube.SongItem.Companion.from(renderer: MusicResponsiveListItemRenderer)
             ?.text
             ?.runs
             ?.firstOrNull()
-            ?.let(Innertube::Info),
+            ?.let { run ->
+                Innertube.Info(
+                    name = run.text,
+                    endpoint = run.navigationEndpoint?.browseEndpoint
+                )
+            },
         thumbnail = renderer
             .thumbnail
             ?.musicThumbnailRenderer

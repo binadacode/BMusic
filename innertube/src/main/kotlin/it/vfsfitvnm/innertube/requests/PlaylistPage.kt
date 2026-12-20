@@ -16,37 +16,50 @@ import it.vfsfitvnm.innertube.utils.runCatchingNonCancellable
 suspend fun Innertube.playlistPage(body: BrowseBody) = runCatchingNonCancellable {
     val response = client.post(browse) {
         setBody(body)
-        mask("contents.singleColumnBrowseResultsRenderer.tabs.tabRenderer.content.sectionListRenderer.contents(musicPlaylistShelfRenderer(continuations,contents.$musicResponsiveListItemRendererMask),musicCarouselShelfRenderer.contents.$musicTwoRowItemRendererMask),header.musicDetailHeaderRenderer(title,subtitle,thumbnail),microformat")
+        mask("contents,header,microformat")
     }.body<BrowseResponse>()
+
+    val twoColumn = response
+        .contents
+        ?.twoColumnBrowseResultsRenderer
 
     val musicDetailHeaderRenderer = response
         .header
         ?.musicDetailHeaderRenderer
 
-    val sectionListRendererContents = response
-        .contents
-        ?.singleColumnBrowseResultsRenderer
+    val musicResponsiveHeaderRenderer = twoColumn
         ?.tabs
         ?.firstOrNull()
         ?.tabRenderer
         ?.content
         ?.sectionListRenderer
         ?.contents
+        ?.firstNotNullOfOrNull { it.musicResponsiveHeaderRenderer }
+
+    val sectionListRendererContents = twoColumn
+        ?.secondaryContents
+        ?.sectionListRenderer
+        ?.contents
+        ?: response
+            .contents
+            ?.singleColumnBrowseResultsRenderer
+            ?.tabs
+            ?.firstOrNull()
+            ?.tabRenderer
+            ?.content
+            ?.sectionListRenderer
+            ?.contents
 
     val musicShelfRenderer = sectionListRendererContents
-        ?.firstOrNull()
-        ?.musicShelfRenderer
+        ?.firstNotNullOfOrNull { it.musicShelfRenderer }
 
     val musicCarouselShelfRenderer = sectionListRendererContents
-        ?.getOrNull(1)
-        ?.musicCarouselShelfRenderer
+        ?.firstNotNullOfOrNull { it.musicCarouselShelfRenderer }
 
     Innertube.PlaylistOrAlbumPage(
-        title = musicDetailHeaderRenderer
-            ?.title
-            ?.text,
-        thumbnail = musicDetailHeaderRenderer
-            ?.thumbnail
+        title = musicDetailHeaderRenderer?.title?.text
+            ?: musicResponsiveHeaderRenderer?.title?.text,
+        thumbnail = (musicDetailHeaderRenderer?.thumbnail ?: musicResponsiveHeaderRenderer?.thumbnail)
             ?.musicThumbnailRenderer
             ?.thumbnail
             ?.thumbnails
@@ -55,13 +68,23 @@ suspend fun Innertube.playlistPage(body: BrowseBody) = runCatchingNonCancellable
             ?.subtitle
             ?.splitBySeparator()
             ?.getOrNull(1)
-            ?.map(Innertube::Info),
+            ?.map { Innertube.Info(name = it.text, endpoint = it.navigationEndpoint?.browseEndpoint) }
+            ?: musicResponsiveHeaderRenderer
+                ?.straplineTextOne
+                ?.runs
+                ?.map { Innertube.Info(name = it.text, endpoint = it.navigationEndpoint?.browseEndpoint) },
         year = musicDetailHeaderRenderer
             ?.subtitle
             ?.splitBySeparator()
             ?.getOrNull(2)
             ?.firstOrNull()
-            ?.text,
+            ?.text
+            ?: musicResponsiveHeaderRenderer
+                ?.subtitle
+                ?.splitBySeparator()
+                ?.lastOrNull()
+                ?.firstOrNull()
+                ?.text,
         url = response
             .microformat
             ?.microformatDataRenderer
@@ -78,24 +101,46 @@ suspend fun Innertube.playlistPage(body: BrowseBody) = runCatchingNonCancellable
 suspend fun Innertube.playlistPage(body: ContinuationBody) = runCatchingNonCancellable {
     val response = client.post(browse) {
         setBody(body)
-        mask("continuationContents.musicPlaylistShelfContinuation(continuations,contents.$musicResponsiveListItemRendererMask)")
+        mask("continuationContents,onResponseReceivedActions")
     }.body<ContinuationResponse>()
 
     response
         .continuationContents
         ?.musicShelfContinuation
         ?.toSongsPage()
+        ?: response
+            .onResponseReceivedActions
+            ?.firstNotNullOfOrNull { it.appendContinuationItemsAction?.continuationItems }
+            ?.let { contentsToSongsPage(it) }
 }
 
 private fun MusicShelfRenderer?.toSongsPage() =
-    Innertube.ItemsPage(
-        items = this
-            ?.contents
-            ?.mapNotNull(MusicShelfRenderer.Content::musicResponsiveListItemRenderer)
-            ?.mapNotNull(Innertube.SongItem::from),
-        continuation = this
+    contentsToSongsPage(
+        contents = this?.contents,
+        legacyContinuation = this
             ?.continuations
             ?.firstOrNull()
             ?.nextContinuationData
             ?.continuation
     )
+
+private fun contentsToSongsPage(
+    contents: List<MusicShelfRenderer.Content>?,
+    legacyContinuation: String? = null
+): Innertube.ItemsPage<Innertube.SongItem> {
+    val items = contents
+        ?.mapNotNull(MusicShelfRenderer.Content::musicResponsiveListItemRenderer)
+        ?.mapNotNull(Innertube.SongItem::from)
+
+    val itemContinuation = contents
+        ?.lastOrNull { it.continuationItemRenderer != null }
+        ?.continuationItemRenderer
+        ?.continuationEndpoint
+        ?.continuationCommand
+        ?.token
+
+    return Innertube.ItemsPage(
+        items = items,
+        continuation = itemContinuation ?: legacyContinuation
+    )
+}

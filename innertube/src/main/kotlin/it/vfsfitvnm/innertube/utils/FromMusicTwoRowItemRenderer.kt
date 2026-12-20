@@ -9,7 +9,12 @@ fun Innertube.AlbumItem.Companion.from(renderer: MusicTwoRowItemRenderer): Inner
             .title
             ?.runs
             ?.firstOrNull()
-            ?.let(Innertube::Info),
+            ?.let { run ->
+                Innertube.Info(
+                    name = run.text,
+                    endpoint = run.navigationEndpoint?.browseEndpoint
+                )
+            },
         authors = null,
         year = renderer
             .subtitle
