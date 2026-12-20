@@ -3,7 +3,6 @@ import {
   DEFAULT_AVATAR,
   HAIR_COLORS,
   PANTS_COLORS,
-  PROPS_MAP,
   SHOE_COLORS,
   SKIN_TONES,
   TOP_COLORS,
@@ -13,7 +12,7 @@ import {
   renderAvatarOptionPreview,
   renderAvatarRigInner,
   saveAvatarConfig,
-} from "./avatar.js?v=live7";
+} from "./avatar.js?v=live8";
 
 const STORAGE_THEME = "vimusic_blend_theme_v2";
 const STORAGE_NAME = "vimusic_blend_contributor_name";
@@ -361,8 +360,6 @@ async function initRoom(code) {
   const previewPedestal = document.getElementById("preview-pedestal");
   const previewAvatarAnim = document.getElementById("preview-avatar-anim");
   const clayRig = document.getElementById("clay-rig");
-  const previewPropFloat = document.getElementById("preview-prop-float");
-  const previewPropSvg = document.getElementById("preview-prop-svg");
   const previewShadow = document.getElementById("preview-shadow");
   const previewName = document.getElementById("preview-name");
   const partControls = document.getElementById("part-controls");
@@ -1467,43 +1464,11 @@ async function initRoom(code) {
       ? avatarDraft.danceStyle
       : "groove";
     const danceInfo = DANCE_STYLES.find((d) => d.id === danceId) || DANCE_STYLES[0];
-    const vibe =
-      avatarDraft.vibe === "cheer" || avatarDraft.vibe === "skip"
-        ? avatarDraft.vibe
-        : "gentle";
 
-    previewAvatarAnim.className = `preview-rig-anim dance-${danceId} vibe-${vibe}`;
-
-    if (vibe === "skip") {
-      previewShadow.className = "preview-shadow-lg shadow-3d-sulk";
-      previewVibePill.textContent = "Sulk";
-    } else if (vibe === "cheer") {
-      previewShadow.className = `preview-shadow-lg ${danceId === "hype" ? "shadow-3d-hype" : "shadow-3d-gentle"}`;
-      previewVibePill.textContent = `${danceInfo.label} · Hype`;
-    } else {
-      previewShadow.className = `preview-shadow-lg ${danceId === "hype" ? "shadow-3d-hype" : "shadow-3d-gentle"}`;
-      previewVibePill.textContent = danceInfo.label;
-    }
-
-    const pedMap = {
-      oat: "pedestal-gentle",
-      terracotta: "pedestal-hype",
-      cobalt: "pedestal-cobalt",
-      obsidian: "pedestal-obsidian",
-    };
-    const pedClass =
-      vibe === "skip" && avatarDraft.pedestal === "oat"
-        ? "pedestal-sulk"
-        : pedMap[avatarDraft.pedestal] || "pedestal-gentle";
-    previewPedestal.className = `preview-pedestal ${pedClass}`;
-
-    const propInfo = PROPS_MAP[avatarDraft.prop];
-    if (propInfo) {
-      previewPropSvg.innerHTML = propInfo.svg;
-      previewPropFloat.classList.remove("hidden");
-    } else {
-      previewPropFloat.classList.add("hidden");
-    }
+    previewAvatarAnim.className = `preview-rig-anim dance-${danceId} vibe-gentle`;
+    previewShadow.className = `preview-shadow-lg ${danceId === "hype" ? "shadow-3d-hype" : "shadow-3d-gentle"}`;
+    previewVibePill.textContent = danceInfo.label;
+    previewPedestal.className = "preview-pedestal pedestal-gentle";
   }
 
   function renderChoiceRow(title, options, currentId, field) {
@@ -1688,39 +1653,6 @@ async function initRoom(code) {
           DANCE_STYLES,
           avatarDraft.danceStyle || "groove",
           "danceStyle"
-        ) +
-        renderChoiceRow(
-          "Stage Energy",
-          [
-            { id: "gentle", label: "Chill" },
-            { id: "cheer", label: "Hype" },
-            { id: "skip", label: "Sulk" },
-          ],
-          avatarDraft.vibe,
-          "vibe"
-        ) +
-        renderChoiceRow(
-          "Pedestal",
-          [
-            { id: "oat", label: "Oat" },
-            { id: "terracotta", label: "Red" },
-            { id: "cobalt", label: "Cobalt" },
-            { id: "obsidian", label: "Dark" },
-          ],
-          avatarDraft.pedestal,
-          "pedestal"
-        ) +
-        renderChoiceRow(
-          "Floating Prop",
-          [
-            { id: "none", label: "None" },
-            { id: "headphones", label: "Cans" },
-            { id: "shades", label: "Shades" },
-            { id: "star", label: "VIP" },
-            { id: "mic", label: "Mic" },
-          ],
-          avatarDraft.prop,
-          "prop"
         );
 
       const floorNameInput = document.getElementById("avatar-floor-name");
@@ -1737,9 +1669,6 @@ async function initRoom(code) {
         const field = btn.dataset.avField;
         const val = btn.dataset.avVal;
         avatarDraft[field] = val;
-        if (field === "danceStyle" && avatarDraft.vibe === "skip") {
-          avatarDraft.vibe = "gentle";
-        }
         renderAvatarStudio();
       });
     });
@@ -1757,9 +1686,6 @@ async function initRoom(code) {
     const currentIdx = DANCE_STYLES.findIndex((d) => d.id === (avatarDraft.danceStyle || "groove"));
     const nextIdx = (currentIdx + 1) % DANCE_STYLES.length;
     avatarDraft.danceStyle = DANCE_STYLES[nextIdx].id;
-    if (avatarDraft.vibe === "skip") {
-      avatarDraft.vibe = "gentle";
-    }
     renderAvatarStudio();
   });
 
@@ -1776,7 +1702,13 @@ async function initRoom(code) {
   });
 
   saveAvatarBtn.addEventListener("click", async () => {
-    myAvatar = { ...avatarDraft, name: avatarDraft.name?.trim() || "You" };
+    myAvatar = {
+      ...avatarDraft,
+      name: avatarDraft.name?.trim() || "You",
+      vibe: "gentle",
+      pedestal: "oat",
+      prop: "none",
+    };
     saveAvatarConfig(myAvatar);
     if (myAvatar.name !== "You") {
       saveName(myAvatar.name);

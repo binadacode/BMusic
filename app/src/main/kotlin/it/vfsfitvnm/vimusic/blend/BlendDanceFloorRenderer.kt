@@ -402,11 +402,7 @@ object BlendDanceFloorRenderer {
             val tier = when (member.currentVote) {
                 "cheer" -> "hype"
                 "skip" -> "sulk"
-                else -> when (avatar.vibe) {
-                    "cheer" -> "hype"
-                    "skip" -> "sulk"
-                    else -> "gentle"
-                }
+                else -> "gentle"
             }
             result.add(
                 DancerEntry(

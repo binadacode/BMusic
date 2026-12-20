@@ -89,7 +89,13 @@ export function loadSavedAvatar() {
   try {
     const raw = localStorage.getItem(STORAGE_AVATAR);
     if (!raw) return { ...DEFAULT_AVATAR };
-    return { ...DEFAULT_AVATAR, ...JSON.parse(raw) };
+    return {
+      ...DEFAULT_AVATAR,
+      ...JSON.parse(raw),
+      vibe: "gentle",
+      pedestal: "oat",
+      prop: "none",
+    };
   } catch {
     return { ...DEFAULT_AVATAR };
   }
@@ -161,9 +167,9 @@ export function createRandomAvatar(currentName = "You") {
     shoeStyle: pick(["sneakers", "hightops", "boots", "slides"]),
     shoeColor: pick(SHOE_COLORS).id,
     danceStyle: pick(DANCE_STYLES).id,
-    vibe: pick(["gentle", "cheer", "skip"]),
-    pedestal: pick(["oat", "terracotta", "cobalt", "obsidian"]),
-    prop: pick(Object.keys(PROPS_MAP)),
+    vibe: "gentle",
+    pedestal: "oat",
+    prop: "none",
   };
 }
 
@@ -549,16 +555,9 @@ export function renderAvatarOptionPreview(baseAvatar, field, value, idPrefix = "
   const merged = { ...DEFAULT_AVATAR, ...baseAvatar, [field]: value };
 
   if (field === "danceStyle") {
-    const pedMap = {
-      oat: "pedestal-gentle",
-      terracotta: "pedestal-hype",
-      cobalt: "pedestal-cobalt",
-      obsidian: "pedestal-obsidian",
-    };
-    const pedClass = pedMap[merged.pedestal] || "pedestal-gentle";
     return `
       <span class="opt-vibe-stage" aria-hidden="true">
-        <span class="opt-vibe-pedestal ${pedClass}"></span>
+        <span class="opt-vibe-pedestal pedestal-gentle"></span>
         <span class="opt-vibe-rig dance-${value} vibe-gentle">
           <svg viewBox="0 0 140 200" class="opt-preview-svg">${renderAvatarRigInner(merged, idPrefix)}</svg>
         </span>
