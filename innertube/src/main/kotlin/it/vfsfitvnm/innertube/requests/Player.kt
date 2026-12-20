@@ -25,6 +25,7 @@ private const val playerHost = "www.youtube.com"
 private const val iosApiKey = "AIzaSyB-63vPrdThhKuerbB2N_l7Kwwcxj6yUAc"
 private const val playerMask = "playabilityStatus(status,reason),playerConfig.audioConfig,streamingData(adaptiveFormats,expiresInSeconds),videoDetails(videoId,title,author,lengthSeconds)"
 private const val probeDeepOffsetBytes = 1024L * 1024L
+private const val visitorDataTtlMs = 30L * 60L * 1000L
 
 // Ordered by reliability: VISIONOS streams are unrestricted when a valid
 // visitorData is supplied, ANDROID_VR streams don't require a poToken and
@@ -56,8 +57,14 @@ private data class AttGetResponse(
 @Volatile
 private var cachedVisitorData: String? = null
 
+@Volatile
+private var cachedVisitorDataFetchedAtMs: Long = 0L
+
 internal suspend fun Innertube.fetchVisitorData(refresh: Boolean = false): String? {
-    if (!refresh) cachedVisitorData?.let { return it }
+    val now = System.currentTimeMillis()
+    if (!refresh && now - cachedVisitorDataFetchedAtMs < visitorDataTtlMs) {
+        cachedVisitorData?.let { return it }
+    }
 
     return try {
         client.post {
@@ -71,7 +78,10 @@ internal suspend fun Innertube.fetchVisitorData(refresh: Boolean = false): Strin
         }.body<AttGetResponse>()
             .responseContext
             ?.visitorData
-            ?.also { cachedVisitorData = it }
+            ?.also {
+                cachedVisitorData = it
+                cachedVisitorDataFetchedAtMs = System.currentTimeMillis()
+            }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -132,7 +142,9 @@ data class PlayerStream(
 suspend fun Innertube.player(
     body: PlayerBody,
     audioQuality: AudioQuality = AudioQuality.Highest,
-    audioCodec: AudioCodec = AudioCodec.Auto
+    audioCodec: AudioCodec = AudioCodec.Auto,
+    preferredItag: Int? = null,
+    preferredContentLength: Long? = null
 ) = runCatchingNonCancellable {
     var rejected: PlayerStream? = null
     var deadUrl: PlayerStream? = null
@@ -161,16 +173,46 @@ suspend fun Innertube.player(
                 null
             } ?: continue
 
-            val candidates = response.streamingData
+            val ranked = response.streamingData
                 ?.rankedAudioFormats(audioQuality, audioCodec)
                 .orEmpty()
 
+            val candidates = if (preferredItag != null || preferredContentLength != null) {
+                val exactMatches = ranked.filter { format ->
+                    (preferredItag == null || format.itag == preferredItag) &&
+                        (preferredContentLength == null || format.contentLength == preferredContentLength)
+                }
+                val itagMatches = if (preferredItag != null) {
+                    ranked.filter { it.itag == preferredItag && it !in exactMatches }
+                } else {
+                    emptyList()
+                }
+                val lengthMatches = if (preferredContentLength != null) {
+                    ranked.filter {
+                        it.contentLength == preferredContentLength &&
+                            it !in exactMatches &&
+                            it !in itagMatches
+                    }
+                } else {
+                    emptyList()
+                }
+                val matched = exactMatches + itagMatches + lengthMatches
+                matched + ranked.filterNot { it in matched }
+            } else {
+                ranked
+            }
+
             if (response.playabilityStatus?.status == "OK" && candidates.isNotEmpty()) {
                 // Some IPs/videos/stale visitorData get URLs that are rejected by
-                // googlevideo (403) right away or after 1 MiB. Probe top ranked formats
-                // in quality order before returning; for VISIONOS, retry with fresh
-                // visitorData if probing fails.
-                for (format in candidates.take(3)) {
+                // googlevideo (403) right away or after 1 MiB. On VISIONOS attempt 1,
+                // probe only the top/preferred candidate first so a stale visitorData
+                // gets refreshed before falling back to a different codec/itag.
+                val formatsToProbe = if (attempt < maxAttempts) {
+                    candidates.take(1)
+                } else {
+                    candidates.take(3)
+                }
+                for (format in formatsToProbe) {
                     val url = format.url ?: continue
                     if (probeStreamUrl(url, effectiveContext.client.userAgent, format.contentLength)) {
                         return@runCatchingNonCancellable PlayerStream(response, effectiveContext, format)

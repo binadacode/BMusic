@@ -51,6 +51,8 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.ContentMetadata
+import androidx.media3.datasource.cache.ContentMetadataMutations
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
@@ -235,6 +237,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     private var isNotificationStarted = false
 
     private val streamSources = LinkedHashMap<String, StreamSource>(4, 0.75f, true)
+    private var lastAutoRecoveryMediaId: String? = null
 
     private fun getValidStreamSource(videoId: String): StreamSource? = synchronized(streamSources) {
         val source = streamSources[videoId] ?: return null
@@ -252,6 +255,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             val eldestKey = streamSources.entries.firstOrNull()?.key ?: break
             streamSources.remove(eldestKey)
         }
+    }
+
+    private fun removeStreamSource(videoId: String) = synchronized(streamSources) {
+        streamSources.remove(videoId)
     }
 
     private fun clearStreamSources() = synchronized(streamSources) {
@@ -475,6 +482,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        lastAutoRecoveryMediaId = null
         maybeRecoverPlaybackError()
         maybeNormalizeVolume()
         maybeProcessRadio()
@@ -551,6 +559,49 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     override fun onPlayerError(error: PlaybackException) {
         Log.e("PlayerService", "Playback error: code=${error.errorCodeName}", error)
         clearStreamSources()
+
+        val mediaId = player.currentMediaItem?.mediaId ?: return
+        if (lastAutoRecoveryMediaId == mediaId) return
+
+        val isFormatMismatch = error.hasCause<StreamFormatMismatchException>()
+        val shouldEvictCache = isFormatMismatch || when (error.errorCode) {
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+            PlaybackException.ERROR_CODE_DECODING_FAILED,
+            PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE -> true
+            else -> false
+        }
+        val shouldAutoRecover = shouldEvictCache ||
+            error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+
+        if (!shouldAutoRecover) return
+
+        lastAutoRecoveryMediaId = mediaId
+        if (shouldEvictCache) {
+            runCatching { cache.removeResource(mediaId) }
+        }
+
+        val resumeIndex = player.currentMediaItemIndex
+        val resumePosition = player.currentPosition.coerceAtLeast(0L)
+        Log.w(
+            "PlayerService",
+            "Auto-recovering ${error.errorCodeName} for $mediaId (evictCache=$shouldEvictCache, pos=${resumePosition}ms)"
+        )
+        if (resumeIndex != C.INDEX_UNSET) {
+            player.seekTo(resumeIndex, resumePosition)
+        }
+        player.prepare()
+    }
+
+    private inline fun <reified T : Throwable> Throwable.hasCause(): Boolean {
+        var current: Throwable? = this
+        while (current != null) {
+            if (current is T) return true
+            current = current.cause
+        }
+        return false
     }
 
     private fun maybeRecoverPlaybackError() {
@@ -782,6 +833,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 Player.EVENT_POSITION_DISCONTINUITY
             )
         ) {
+            if (player.playbackState == Player.STATE_READY && player.playerError == null) {
+                lastAutoRecoveryMediaId = null
+            }
             val notification = notification()
 
             if (notification == null) {
@@ -891,7 +945,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
             .setContentTitle(mediaMetadata.title)
             .setContentText(mediaMetadata.artist)
-            .setSubText(player.playerError?.message)
+            .setSubText(player.playerError?.toUserFriendlyMessage())
             .setLargeIcon(bitmapProvider.bitmap)
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
@@ -1171,17 +1225,22 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     }
 
     private fun createCacheDataSource(): DataSource.Factory {
+        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+            .setConnectTimeoutMs(16000)
+            .setReadTimeoutMs(16000)
+            .setAllowCrossProtocolRedirects(true)
+            .setDefaultRequestProperties(
+                it.vfsfitvnm.innertube.models.Context.AndroidVr.client.userAgent
+                    ?.let { userAgent -> mapOf("User-Agent" to userAgent) }
+                    .orEmpty()
+            )
+
         return CacheDataSource.Factory().setCache(cache).apply {
             setUpstreamDataSourceFactory(
-                DefaultHttpDataSource.Factory()
-                    .setConnectTimeoutMs(16000)
-                    .setReadTimeoutMs(16000)
-                    .setAllowCrossProtocolRedirects(true)
-                    .setDefaultRequestProperties(
-                        it.vfsfitvnm.innertube.models.Context.AndroidVr.client.userAgent
-                            ?.let { userAgent -> mapOf("User-Agent" to userAgent) }
-                            .orEmpty()
-                    )
+                ChunkedDataSource.Factory(
+                    upstreamFactory = httpDataSourceFactory,
+                    chunkSize = StreamChunkLength
+                )
             )
         }
     }
@@ -1192,26 +1251,82 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 ?: emptyMap())
         )
 
+    private fun applyCachedFormatMetadata(videoId: String, itag: Int, contentLength: Long?) {
+        runCatching {
+            val mutations = ContentMetadataMutations().set(CacheMetaItagKey, itag.toLong())
+            if (contentLength != null && contentLength > 0L) {
+                mutations.set(CacheMetaContentLengthKey, contentLength)
+            }
+            cache.applyContentMetadataMutations(videoId, mutations)
+        }
+    }
+
+    private fun formatMatchesCache(
+        cachedItag: Int?,
+        cachedContentLength: Long?,
+        itag: Int,
+        contentLength: Long?
+    ): Boolean {
+        if (cachedItag != null && cachedItag != itag) return false
+        if (cachedContentLength != null && contentLength != null && cachedContentLength != contentLength) {
+            return false
+        }
+        return true
+    }
+
     private fun createDataSourceFactory(): DataSource.Factory {
-        val chunkLength = 512 * 1024L
+        val chunkLength = StreamChunkLength
 
         return ResolvingDataSource.Factory(createCacheDataSource()) { dataSpec ->
             val videoId = dataSpec.key ?: error("A key must be set")
 
-            if (cache.isCached(videoId, dataSpec.position, chunkLength)) {
+            val cacheMetadata = cache.getContentMetadata(videoId)
+            val exoContentLength = ContentMetadata.getContentLength(cacheMetadata)
+                .takeIf { it > 0L }
+            val cachedItag = cacheMetadata.get(CacheMetaItagKey, -1L)
+                .takeIf { it > 0L }
+                ?.toInt()
+            val cachedFormatLength = exoContentLength
+                ?: cacheMetadata.get(CacheMetaContentLengthKey, -1L).takeIf { it > 0L }
+            val hasExistingSpans = cache.getCachedSpans(videoId).isNotEmpty()
+
+            val checkLength = if (exoContentLength != null && dataSpec.position < exoContentLength) {
+                minOf(chunkLength, exoContentLength - dataSpec.position)
+            } else {
+                chunkLength
+            }
+
+            if (cache.isCached(videoId, dataSpec.position, checkLength)) {
                 dataSpec
             } else {
-                val cachedSource = getValidStreamSource(videoId)
+                val cachedSource = getValidStreamSource(videoId)?.takeIf { source ->
+                    if (!hasExistingSpans) {
+                        true
+                    } else if (formatMatchesCache(cachedItag, cachedFormatLength, source.itag, source.contentLength)) {
+                        true
+                    } else if (dataSpec.position == 0L) {
+                        runCatching { cache.removeResource(videoId) }
+                        applyCachedFormatMetadata(videoId, source.itag, source.contentLength)
+                        true
+                    } else {
+                        removeStreamSource(videoId)
+                        false
+                    }
+                }
+
                 if (cachedSource != null) {
                     dataSpec.withStreamSource(cachedSource)
                 } else {
                     val requestedQuality = audioQuality
                     val requestedCodec = audioCodec
+                    val matchExistingFormat = hasExistingSpans && dataSpec.position > 0L
                     val urlResult = runBlocking(Dispatchers.IO) {
                         Innertube.player(
                             body = PlayerBody(videoId = videoId),
                             audioQuality = requestedQuality,
-                            audioCodec = requestedCodec
+                            audioCodec = requestedCodec,
+                            preferredItag = if (matchExistingFormat) cachedItag else null,
+                            preferredContentLength = if (matchExistingFormat) cachedFormatLength else null
                         )
                     }?.mapCatching { (body, context, selectedFormat) ->
                         if (body.videoDetails?.videoId != videoId) {
@@ -1262,15 +1377,17 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                                     StreamSource(
                                         uri = url.toUri(),
                                         userAgent = context.client.userAgent,
-                                        expiresAtMs = System.currentTimeMillis() + ttlSec * 1000L
+                                        expiresAtMs = System.currentTimeMillis() + ttlSec * 1000L,
+                                        itag = format.itag,
+                                        contentLength = format.contentLength
                                     )
                                 }
                             } ?: throw PlayableFormatNotFoundException()
 
-                            "UNPLAYABLE" -> throw UnplayableException()
-                            "LOGIN_REQUIRED" -> throw LoginRequiredException()
+                            "UNPLAYABLE" -> throw UnplayableException(body.playabilityStatus?.reason)
+                            "LOGIN_REQUIRED" -> throw LoginRequiredException(body.playabilityStatus?.reason)
                             else -> throw PlaybackException(
-                                status,
+                                body.playabilityStatus?.reason ?: status,
                                 null,
                                 PlaybackException.ERROR_CODE_REMOTE_ERROR
                             )
@@ -1278,9 +1395,25 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                     }
 
                     urlResult?.getOrThrow()?.let { source ->
+                        val matchesCache = !hasExistingSpans || formatMatchesCache(
+                            cachedItag = cachedItag,
+                            cachedContentLength = cachedFormatLength,
+                            itag = source.itag,
+                            contentLength = source.contentLength
+                        )
+                        if (!matchesCache) {
+                            // Never mix bytes from two different itags/containers under the same cache key.
+                            runCatching { cache.removeResource(videoId) }
+                            if (dataSpec.position > 0L) {
+                                // Container header at position 0 was parsed from the old format; abort
+                                // cleanly so onPlayerError immediately restarts from the clean cache.
+                                throw StreamFormatMismatchException()
+                            }
+                        }
+
+                        applyCachedFormatMetadata(videoId, source.itag, source.contentLength)
                         putStreamSource(videoId, source)
                         dataSpec.withStreamSource(source)
-                            .subrange(dataSpec.uriPositionOffset, chunkLength)
                     } ?: throw PlaybackException(
                         null,
                         urlResult?.exceptionOrNull(),
@@ -1469,7 +1602,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     private data class StreamSource(
         val uri: Uri,
         val userAgent: String?,
-        val expiresAtMs: Long
+        val expiresAtMs: Long,
+        val itag: Int,
+        val contentLength: Long?
     )
 
     @JvmInline
@@ -1504,5 +1639,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         const val LiveUpdateAnimationIntervalMs = 750L
         const val LiveUpdateProgressIntervalMs = 2_500L
         const val LiveUpdatePausedTimeoutMs = 120_000L
+
+        const val StreamChunkLength = ChunkedDataSource.DEFAULT_CHUNK_SIZE
+        const val CacheMetaItagKey = "vimusic_itag"
+        const val CacheMetaContentLengthKey = "vimusic_len"
     }
 }

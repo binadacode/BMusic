@@ -47,12 +47,60 @@
      alt="Get it on F-Droid"
      height="80">](https://f-droid.org/packages/it.vfsfitvnm.vimusic/)
 
-### Build & Install on Phone
+### Build & Run from Source
 
-Connect your Android phone with USB debugging enabled and run:
+#### Prerequisites
+- **JDK 17** (`java -version` should report 17.x)
+- **Android SDK** with `adb` (Android Platform Tools) in your `PATH`
+- An Android phone with **USB debugging** enabled (or a running Android emulator)
+
+#### 1. Verify Device Connection
+Plug in your phone, unlock it, accept the USB debugging prompt if shown, and confirm ADB sees it as `device`:
 
 ```powershell
+adb devices
+```
+
+If nothing appears (or Gradle fails with `No connected devices!`), try restarting ADB and re-plugging the USB cable:
+
+```powershell
+adb kill-server; adb start-server; adb devices
+```
+
+#### 2. Build & Install Release APK
+
+**One command (build + install directly to connected phone):**
+```powershell
+# Windows (PowerShell)
 .\gradlew.bat :app:installRelease
+
+# macOS / Linux
+./gradlew :app:installRelease
+```
+
+**Or build the APK first (works without a phone plugged in), then install later via `adb`:**
+```powershell
+# 1. Build app/build/outputs/apk/release/app-release.apk
+.\gradlew.bat :app:assembleRelease
+
+# 2. Install or update in place (keeps your playlists & settings)
+adb install -r app\build\outputs\apk\release\app-release.apk
+```
+
+#### 3. Launch & Debug Commands
+
+```powershell
+# Launch ViMusic on the connected phone
+adb shell am start -n it.vfsfitvnm.vimusic/.MainActivity
+
+# Build & install Debug APK instead of Release
+.\gradlew.bat :app:installDebug
+
+# Run InnerTube network/player unit tests
+.\gradlew.bat :innertube:test
+
+# Stream live playback logs from the phone
+adb logcat -s PlayerService ExoPlayerImplInternal
 ```
 
 ## Acknowledgments

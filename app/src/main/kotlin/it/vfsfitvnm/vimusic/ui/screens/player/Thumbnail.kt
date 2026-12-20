@@ -32,18 +32,14 @@ import androidx.media3.common.Player
 import coil.compose.AsyncImage
 import it.vfsfitvnm.vimusic.Database
 import it.vfsfitvnm.vimusic.LocalPlayerServiceBinder
-import it.vfsfitvnm.vimusic.service.LoginRequiredException
-import it.vfsfitvnm.vimusic.service.PlayableFormatNotFoundException
-import it.vfsfitvnm.vimusic.service.UnplayableException
-import it.vfsfitvnm.vimusic.service.VideoIdMismatchException
+import it.vfsfitvnm.vimusic.service.PlaybackErrorInfo
+import it.vfsfitvnm.vimusic.service.toPlaybackErrorInfo
 import it.vfsfitvnm.vimusic.ui.styling.Dimensions
 import it.vfsfitvnm.vimusic.ui.styling.LocalAppearance
 import it.vfsfitvnm.vimusic.ui.styling.px
 import it.vfsfitvnm.vimusic.utils.currentWindow
 import it.vfsfitvnm.vimusic.utils.DisposableListener
 import it.vfsfitvnm.vimusic.utils.thumbnail
-import java.net.UnknownHostException
-import java.nio.channels.UnresolvedAddressException
 
 @ExperimentalAnimationApi
 @Composable
@@ -69,6 +65,10 @@ fun Thumbnail(
         mutableStateOf<PlaybackException?>(player.playerError)
     }
 
+    var lastErrorInfo by remember {
+        mutableStateOf<PlaybackErrorInfo?>(player.playerError?.toPlaybackErrorInfo())
+    }
+
     player.DisposableListener {
         object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -77,10 +77,12 @@ fun Thumbnail(
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 error = player.playerError
+                player.playerError?.let { lastErrorInfo = it.toPlaybackErrorInfo() }
             }
 
             override fun onPlayerError(playbackException: PlaybackException) {
                 error = playbackException
+                lastErrorInfo = playbackException.toPlaybackErrorInfo()
             }
         }
     }
@@ -156,16 +158,8 @@ fun Thumbnail(
 
             PlaybackError(
                 isDisplayed = error != null,
-                messageProvider = {
-                    when (error?.cause?.cause) {
-                        is UnresolvedAddressException, is UnknownHostException -> "A network error has occurred"
-                        is PlayableFormatNotFoundException -> "Couldn't find a playable audio format"
-                        is UnplayableException -> "The original video source of this song has been deleted"
-                        is LoginRequiredException -> "This song cannot be played due to server restrictions"
-                        is VideoIdMismatchException -> "The returned video id doesn't match the requested one"
-                        else -> "An unknown playback error has occurred"
-                    }
-                },
+                message = lastErrorInfo?.message ?: "Playback failed",
+                detail = lastErrorInfo?.detail,
                 onDismiss = player::prepare
             )
         }
