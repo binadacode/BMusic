@@ -1,147 +1,624 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0d0e11" />
+    <meta id="theme-color-meta" name="theme-color" content="#FCF9F4" />
     <title>ViMusic Blend</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 123 127'%3E%3Crect width='123' height='127' rx='26' fill='%23A6331B'/%3E%3Cg transform='translate(20 18) scale(0.68)' fill='%23FFFFFF'%3E%3Cpath d='m75.89,0.01c-3.13,0.14 -7,2.17 -7,4.64l1.16,72.06c-9.91,-10.11 -23.45,-11.88 -35.27,-4.1 -11.82,7.78 -16.48,22.84 -11.12,35.94 5.36,13.1 19.23,20.58 33.12,17.84 13.88,-2.74 23.89,-14.92 23.88,-29.07L80.65,36.94c11.72,6.28 24.81,9.57 38.1,9.57 2.34,0 4.23,-1.9 4.23,-4.23L122.98,16.87c0,-2.34 -1.9,-4.23 -4.23,-4.23 -13.08,0 -25.92,-3.56 -37.14,-10.29L78.6,0.55C77.89,0.12 76.93,-0.04 75.89,0.01Z'/%3E%3C/g%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Afacad+Flux:wght@600;700&family=Instrument+Sans:wght@400;500;600&family=Spline+Sans+Mono:wght@500&display=swap"
+      rel="stylesheet"
+    />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <main class="shell">
-      <header class="topbar">
-        <a href="/" class="brand">
-          <span class="brand-dot" aria-hidden="true"></span>
-          <span>ViMusic Blend</span>
-        </a>
-        <button id="copy-link-btn" class="btn btn-ghost hidden" type="button">
-          Copy link
-        </button>
-      </header>
+    <main class="phone-shell">
+      <!-- =========================================================
+           VIEW 0: HOME / LANDING (/)
+           ========================================================= -->
+      <section id="home-view" class="screen hidden">
+        <div class="screen-main">
+          <header class="topbar">
+            <a href="/" class="brand-chip">
+              <span class="brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 123 127">
+                  <path d="m75.89,0.01c-3.13,0.14 -7,2.17 -7,4.64l1.16,72.06c-9.91,-10.11 -23.45,-11.88 -35.27,-4.1 -11.82,7.78 -16.48,22.84 -11.12,35.94 5.36,13.1 19.23,20.58 33.12,17.84 13.88,-2.74 23.89,-14.92 23.88,-29.07L80.65,36.94c11.72,6.28 24.81,9.57 38.1,9.57 2.34,0 4.23,-1.9 4.23,-4.23L122.98,16.87c0,-2.34 -1.9,-4.23 -4.23,-4.23 -13.08,0 -25.92,-3.56 -37.14,-10.29L78.6,0.55C77.89,0.12 76.93,-0.04 75.89,0.01Z" />
+                </svg>
+              </span>
+              <span>ViMusic Blend</span>
+            </a>
+            <button
+              class="icon-btn theme-toggle-btn"
+              type="button"
+              aria-label="Toggle light or dark theme"
+              title="Toggle theme"
+            ></button>
+          </header>
 
-      <!-- Landing view: / -->
-      <section id="home-view" class="stack hidden">
-        <div class="hero">
-          <p class="eyebrow">Collaborative Playlist Mixer</p>
-          <h1>Blend everyone&apos;s playlists into one mix.</h1>
-          <p class="subcopy">
-            Drop Spotify or YouTube Music playlist links — no sign-in needed.
-            Sync straight into ViMusic with shared songs boosted to the top.
-          </p>
-        </div>
+          <div class="hero-stack">
+            <h1 class="display-title">Mix everyone&apos;s playlists into one party queue.</h1>
+            <p class="body-md">
+              Share a room link with friends. They pick Spotify or YouTube Music, drop a playlist with zero sign-in, and join the live Blend.
+            </p>
+          </div>
 
-        <div class="card">
-          <h2>Create a Blend</h2>
-          <form id="create-blend-form" class="form">
-            <label class="field">
-              <span>Blend name</span>
+          <div class="card card-strong">
+            <div>
+              <h2 class="card-title">Start a Blend Room</h2>
+              <p class="body-md">Create a live room and share the link right away.</p>
+            </div>
+            <form id="create-blend-form" class="form-stack">
+              <label class="field">
+                <span class="field-label">Room Name</span>
+                <input
+                  id="create-name"
+                  class="input"
+                  type="text"
+                  maxlength="80"
+                  placeholder="House Warmup"
+                  required
+                />
+              </label>
+              <label class="field">
+                <span class="field-label">Your Name</span>
+                <input
+                  id="create-host"
+                  class="input"
+                  type="text"
+                  maxlength="40"
+                  placeholder="Alex"
+                />
+              </label>
+              <button id="create-submit" class="btn btn-primary btn-full" type="submit">
+                Create Blend Room
+              </button>
+            </form>
+          </div>
+
+          <div class="card">
+            <div>
+              <h2 class="card-title">Join with a Code</h2>
+              <p class="body-md">Paste a Blend link or room code to jump in.</p>
+            </div>
+            <form id="join-blend-form" class="row-form">
               <input
-                id="create-name"
+                id="join-code"
+                class="input"
                 type="text"
-                maxlength="80"
-                placeholder="Road Trip 2026"
+                placeholder="Paste link or room code"
                 required
               />
-            </label>
-            <label class="field">
-              <span>Your name</span>
-              <input
-                id="create-host"
-                type="text"
-                maxlength="40"
-                placeholder="Alex"
-              />
-            </label>
-            <button id="create-submit" class="btn btn-primary" type="submit">
-              Create Blend Link
-            </button>
-          </form>
-        </div>
-
-        <div class="card">
-          <h2>Have a Blend code?</h2>
-          <form id="join-blend-form" class="row-form">
-            <input
-              id="join-code"
-              type="text"
-              placeholder="Paste link or 8-letter code"
-              required
-            />
-            <button class="btn btn-secondary" type="submit">Open</button>
-          </form>
+              <button class="btn btn-secondary" type="submit">Open</button>
+            </form>
+          </div>
         </div>
       </section>
 
-      <!-- Room view: /b/<code> -->
-      <section id="room-view" class="stack hidden">
-        <div class="room-header">
-          <div class="room-meta">
-            <span id="room-status-pill" class="pill pill-live">Open for playlists</span>
-            <span id="room-code-pill" class="pill pill-muted"></span>
+      <!-- =========================================================
+           ROOM FLOW WRAPPER (/b/<code>)
+           ========================================================= -->
+      <div id="room-flow" class="screen hidden">
+        <!-- Shared Room Top Bar (persists across all 5 room screens) -->
+        <header class="topbar">
+          <button
+            id="room-back-btn"
+            class="icon-btn"
+            type="button"
+            aria-label="Go back"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M19 12H5M12 19l-7-7 7-7" />
+            </svg>
+          </button>
+
+          <div class="topbar-right">
+            <button
+              id="room-code-pill"
+              class="pill pill-code"
+              type="button"
+              title="Tap to copy room link"
+            >
+              <span class="pill-live-dot" aria-hidden="true"></span>
+              <span id="room-code-text" class="mono-sm">----</span>
+            </button>
+
+            <span id="room-guests-pill" class="pill pill-muted tabular-nums" role="status">
+              <span id="room-guests-text" class="label-sm">1 Guest</span>
+            </span>
+
+            <button
+              class="icon-btn theme-toggle-btn"
+              type="button"
+              aria-label="Toggle light or dark theme"
+              title="Toggle theme"
+              style="width: 34px; height: 34px;"
+            ></button>
           </div>
-          <h1 id="room-title">Loading blend...</h1>
-          <p id="room-subtitle" class="subcopy"></p>
-        </div>
+        </header>
 
-        <div id="locked-banner" class="banner banner-warn hidden">
-          This blend is locked by the host and no longer accepting new playlists.
-        </div>
+        <!-- =======================================================
+             SCREEN 1: BLEND CONNECT (Choose Spotify OR YouTube Music)
+             ======================================================= -->
+        <section id="screen-connect" class="screen hidden" aria-label="Choose a music service">
+          <div class="screen-main">
+            <div class="hero-stack">
+              <h1 id="connect-room-title" class="display-title">Loading...</h1>
+              <p id="connect-room-subtitle" class="body-md">
+                Pick one music service to pull your group&apos;s favorite tracks into the party queue.
+              </p>
 
-        <div id="submit-card" class="card">
-          <h2>Add your playlist</h2>
-          <p class="hint">
-            Works with <strong>Spotify</strong> (Public) and
-            <strong>YouTube / YouTube Music</strong> (Public or Unlisted) links.
-          </p>
+              <div class="guest-strip">
+                <div id="connect-guest-avatars" class="avatar-stack" aria-label="Party members"></div>
+                <button class="btn-link-secondary invite-share-btn" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                    <circle cx="9" cy="7" r="4" />
+                    <line x1="19" y1="8" x2="19" y2="14" />
+                    <line x1="22" y1="11" x2="16" y2="11" />
+                  </svg>
+                  <span>Invite Friends</span>
+                </button>
+              </div>
+            </div>
 
-          <form id="submission-form" class="form">
-            <label class="field">
-              <span>Your name</span>
-              <input
-                id="contributor-name"
-                type="text"
-                maxlength="40"
-                placeholder="Maya"
-                required
-              />
-            </label>
+            <div id="connect-locked-banner" class="banner banner-warn hidden">
+              This blend is locked by the host and no longer accepting new playlists.
+            </div>
 
-            <label class="field">
-              <span>Playlist URL</span>
-              <input
-                id="playlist-url"
-                type="url"
-                inputmode="url"
-                placeholder="https://open.spotify.com/playlist/... or https://music.youtube.com/playlist?list=..."
-                required
-              />
-            </label>
+            <!-- Two separate single-choice music service cards (only 1 allowed) -->
+            <div id="connect-service-list" class="service-list" role="radiogroup" aria-label="Choose one music service">
+              <!-- Option 1: Spotify -->
+              <article id="card-spotify" class="card service-card" data-service="spotify" data-selected="true">
+                <div class="service-card-head">
+                  <div class="service-card-id">
+                    <div class="service-icon-box" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" fill="none">
+                        <circle cx="12" cy="12" r="10" fill="#1DB954" />
+                        <path d="M16.5 15.1C16.3 15.4 15.9 15.5 15.6 15.3C13.2 13.8 10.2 13.5 6.7 14.3C6.3 14.4 6 14.1 5.9 13.8C5.8 13.4 6.1 13.1 6.4 13C10.3 12.1 13.6 12.5 16.3 14.1C16.6 14.3 16.7 14.7 16.5 15.1ZM17.7 12.4C17.4 12.8 16.9 12.9 16.5 12.7C13.7 11 9.5 10.5 6.3 11.5C5.9 11.6 5.4 11.4 5.3 10.9C5.2 10.5 5.4 10 5.9 9.9C9.6 8.8 14.3 9.3 17.4 11.2C17.8 11.5 17.9 12 17.7 12.4ZM17.8 9.6C14.5 7.6 9.1 7.4 5.9 8.4C5.4 8.6 4.9 8.3 4.7 7.8C4.5 7.3 4.8 6.8 5.3 6.6C8.9 5.5 14.9 5.7 18.7 8C19.2 8.3 19.3 8.9 19 9.3C18.7 9.7 18.2 9.9 17.8 9.6Z" fill="#FFFFFF" />
+                      </svg>
+                    </div>
+                    <div>
+                      <h2 class="card-title">Spotify</h2>
+                      <p class="body-md">Pulls top party tracks &amp; public playlists</p>
+                    </div>
+                  </div>
+                  <span id="spotify-status-badge" class="pill pill-secondary">Selected</span>
+                </div>
 
-            <div id="preview-box" class="preview hidden"></div>
-            <div id="form-error" class="banner banner-error hidden"></div>
+                <div class="service-card-foot">
+                  <span id="spotify-meta" class="service-meta">Ready for links</span>
+                  <button id="btn-select-spotify" class="service-select-btn" type="button" role="radio" aria-checked="true">
+                    <span class="radio-icon" aria-hidden="true"></span>
+                    <span class="radio-label">Selected</span>
+                  </button>
+                </div>
+              </article>
 
-            <button id="submit-btn" class="btn btn-primary" type="submit">
+              <!-- Option 2: YouTube Music -->
+              <article id="card-youtube" class="card service-card" data-service="youtube" data-selected="false">
+                <div class="service-card-head">
+                  <div class="service-card-id">
+                    <div class="service-icon-box" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" fill="none">
+                        <circle cx="12" cy="12" r="10" fill="#FF0000" />
+                        <circle cx="12" cy="12" r="6" stroke="#FFFFFF" stroke-width="1.5" />
+                        <path d="M10.5 9.2L15.2 12L10.5 14.8V9.2Z" fill="#FFFFFF" />
+                      </svg>
+                    </div>
+                    <div>
+                      <h2 class="card-title">YouTube Music</h2>
+                      <p class="body-md">Adds live remixes &amp; saved playlists</p>
+                    </div>
+                  </div>
+                  <span id="youtube-status-badge" class="pill pill-neutral-soft">1 option only</span>
+                </div>
+
+                <div class="service-card-foot">
+                  <span id="youtube-meta" class="service-meta">Public or unlisted</span>
+                  <button id="btn-select-youtube" class="service-select-btn" type="button" role="radio" aria-checked="false">
+                    <span class="radio-icon" aria-hidden="true"></span>
+                    <span class="radio-label">Select YouTube Music</span>
+                  </button>
+                </div>
+              </article>
+            </div>
+          </div>
+
+          <footer class="screen-footer">
+            <button id="connect-continue-btn" class="btn btn-primary btn-full" type="button">
+              Continue with Spotify
+            </button>
+            <button id="connect-open-live-btn" class="btn btn-secondary btn-full" type="button">
+              Open Live Dance Floor
+            </button>
+          </footer>
+        </section>
+
+        <!-- =======================================================
+             SCREEN 2A: ADD SPOTIFY PLAYLIST
+             ======================================================= -->
+        <section id="screen-add-spotify" class="screen hidden" aria-label="Add Spotify Playlist">
+          <div class="screen-main">
+            <div class="hero-stack">
+              <div class="service-eyebrow">
+                <span class="service-eyebrow-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none">
+                    <circle cx="12" cy="12" r="10" fill="#1DB954" />
+                    <path d="M16.5 15.1C16.3 15.4 15.9 15.5 15.6 15.3C13.2 13.8 10.2 13.5 6.7 14.3C6.3 14.4 6 14.1 5.9 13.8C5.8 13.4 6.1 13.1 6.4 13C10.3 12.1 13.6 12.5 16.3 14.1C16.6 14.3 16.7 14.7 16.5 15.1ZM17.7 12.4C17.4 12.8 16.9 12.9 16.5 12.7C13.7 11 9.5 10.5 6.3 11.5C5.9 11.6 5.4 11.4 5.3 10.9C5.2 10.5 5.4 10 5.9 9.9C9.6 8.8 14.3 9.3 17.4 11.2C17.8 11.5 17.9 12 17.7 12.4ZM17.8 9.6C14.5 7.6 9.1 7.4 5.9 8.4C5.4 8.6 4.9 8.3 4.7 7.8C4.5 7.3 4.8 6.8 5.3 6.6C8.9 5.5 14.9 5.7 18.7 8C19.2 8.3 19.3 8.9 19 9.3C18.7 9.7 18.2 9.9 17.8 9.6Z" fill="#FFFFFF" />
+                  </svg>
+                </span>
+                <span class="label-sm" style="color: var(--on-surface-variant);">Spotify · Public Links</span>
+              </div>
+              <h1 class="display-title">Add Spotify Playlist</h1>
+              <p class="body-md">
+                Paste any public Spotify playlist link to drop your tracks into the mix — no sign-in required.
+              </p>
+            </div>
+
+            <form id="sp-form" class="form-stack">
+              <label class="field">
+                <span class="field-label">Your Name</span>
+                <input id="sp-name" class="input" type="text" maxlength="40" placeholder="Alex" required />
+              </label>
+
+              <label class="field">
+                <span class="field-label">Spotify Playlist Link</span>
+                <div class="input-url-wrap">
+                  <input
+                    id="sp-url"
+                    type="url"
+                    inputmode="url"
+                    placeholder="https://open.spotify.com/playlist/..."
+                    required
+                  />
+                  <button class="btn-paste" type="button" data-paste-for="sp-url">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="8" y="2" width="8" height="4" rx="1" ry="1" />
+                      <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+                    </svg>
+                    <span>Paste</span>
+                  </button>
+                </div>
+              </label>
+
+              <div id="sp-preview" class="preview-card hidden"></div>
+              <div id="sp-error" class="banner banner-error hidden"></div>
+
+              <details id="sp-liked-guide" class="liked-accordion">
+                <summary>
+                  <span>Want to share your Liked Songs?</span>
+                  <svg class="liked-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </summary>
+                <div class="liked-body">
+                  <p>Spotify&apos;s <strong>Liked Songs</strong> is private and has no share link. Copy them into a public playlist in seconds:</p>
+                  <ol class="liked-steps">
+                    <li>On Spotify desktop or web, open <strong>Liked Songs</strong> and press <strong>Ctrl + A</strong> (or <strong>⌘ + A</strong>).</li>
+                    <li>Right-click → <strong>Add to playlist → Create playlist</strong>.</li>
+                    <li>Open the new playlist → <strong>••• → Make public</strong>, then <strong>Share → Copy link</strong> and paste above.</li>
+                  </ol>
+                </div>
+              </details>
+            </form>
+          </div>
+
+          <footer class="screen-footer">
+            <button id="sp-submit" class="btn btn-primary btn-full" type="submit" form="sp-form">
               Add to Blend
             </button>
-          </form>
-        </div>
-
-        <section class="stack-sm">
-          <div class="section-head">
-            <h2>In this blend</h2>
-            <span id="submission-count" class="muted"></span>
-          </div>
-          <div id="submissions-list" class="stack-sm"></div>
+          </footer>
         </section>
-      </section>
 
-      <!-- Error view -->
-      <section id="error-view" class="card hidden">
-        <h2 id="error-title">Blend not found</h2>
-        <p id="error-message" class="subcopy"></p>
-        <a href="/" class="btn btn-secondary" style="margin-top: 16px; display: inline-flex;">
-          Go home
-        </a>
+        <!-- =======================================================
+             SCREEN 2B: ADD YOUTUBE MUSIC PLAYLIST
+             ======================================================= -->
+        <section id="screen-add-youtube" class="screen hidden" aria-label="Add YouTube Music Playlist">
+          <div class="screen-main">
+            <div class="hero-stack">
+              <div class="service-eyebrow">
+                <span class="service-eyebrow-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none">
+                    <circle cx="12" cy="12" r="10" fill="#FF0000" />
+                    <circle cx="12" cy="12" r="6" stroke="#FFFFFF" stroke-width="1.5" />
+                    <path d="M10.5 9.2L15.2 12L10.5 14.8V9.2Z" fill="#FFFFFF" />
+                  </svg>
+                </span>
+                <span class="label-sm" style="color: var(--on-surface-variant);">YouTube Music · Public or Unlisted</span>
+              </div>
+              <h1 class="display-title">Add YouTube Music Playlist</h1>
+              <p class="body-md">
+                Paste any public or unlisted YouTube Music playlist link — no sign-in required.
+              </p>
+            </div>
+
+            <form id="yt-form" class="form-stack">
+              <label class="field">
+                <span class="field-label">Your Name</span>
+                <input id="yt-name" class="input" type="text" maxlength="40" placeholder="Jordan" required />
+              </label>
+
+              <label class="field">
+                <span class="field-label">YouTube Music Playlist Link</span>
+                <div class="input-url-wrap">
+                  <input
+                    id="yt-url"
+                    type="url"
+                    inputmode="url"
+                    placeholder="https://music.youtube.com/playlist?list=..."
+                    required
+                  />
+                  <button class="btn-paste" type="button" data-paste-for="yt-url">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="8" y="2" width="8" height="4" rx="1" ry="1" />
+                      <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+                    </svg>
+                    <span>Paste</span>
+                  </button>
+                </div>
+              </label>
+
+              <div id="yt-preview" class="preview-card hidden"></div>
+              <div id="yt-error" class="banner banner-error hidden"></div>
+
+              <details id="yt-liked-guide" class="liked-accordion">
+                <summary>
+                  <span>Want to share your Liked Music?</span>
+                  <svg class="liked-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </summary>
+                <div class="liked-body">
+                  <p>YouTube keeps <strong>Liked Music</strong> private. Save it to an Unlisted playlist in ~15 seconds:</p>
+                  <ol class="liked-steps">
+                    <li>Open <strong>Liked Music</strong> in YouTube Music and tap <strong>Play</strong>.</li>
+                    <li>Open the mini-player → <strong>Up Next</strong> → tap <strong>+ Save</strong> (or <strong>⋮ → Save to playlist</strong>).</li>
+                    <li>Create a <strong>New playlist</strong> set to <strong>Unlisted</strong>, then <strong>Share → Copy link</strong> and paste above.</li>
+                  </ol>
+                </div>
+              </details>
+            </form>
+          </div>
+
+          <footer class="screen-footer">
+            <button id="yt-submit" class="btn btn-primary btn-full" type="submit" form="yt-form">
+              Add to Blend
+            </button>
+          </footer>
+        </section>
+
+        <!-- =======================================================
+             SCREEN 3: LIVE ROOM + 3D DANCE FLOOR
+             ======================================================= -->
+        <section id="screen-live-room" class="screen hidden" aria-label="Live Blend Room">
+          <div class="screen-main">
+            <!-- Room Header -->
+            <div class="hero-stack">
+              <div class="hero-row">
+                <h1 id="live-room-title" class="display-title">House Warmup</h1>
+                <span class="pill pill-primary">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                    <path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" />
+                  </svg>
+                  <span>Live Blend</span>
+                </span>
+              </div>
+              <p id="live-room-subtitle" class="body-md">
+                Playing on Host&apos;s ViMusic · Vote to cheer or skip
+              </p>
+            </div>
+
+            <!-- 3D Party Dance Floor -->
+            <section class="dancefloor-card" aria-label="3D party dance floor">
+              <div class="dancefloor-head">
+                <span class="label-sm">3D Dance Floor</span>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <button id="open-avatar-btn" class="btn-chip" type="button">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="8" r="4" />
+                      <path d="M4 20c0-4 3.6-6 8-6s8 2 8 6" />
+                    </svg>
+                    <span>Customize Avatar</span>
+                  </button>
+                  <span class="label-sm" style="color: var(--on-surface-variant);">Sulk Corner</span>
+                </div>
+              </div>
+
+              <div class="stage-3d">
+                <div class="risers-grid" aria-hidden="true">
+                  <div class="riser-hype"></div>
+                  <div class="riser-gentle"></div>
+                  <div class="riser-sulk"></div>
+                </div>
+
+                <div class="dancers-grid">
+                  <div id="hype-tier-zone" class="tier-hype"></div>
+                  <div id="gentle-tier-zone" class="tier-gentle"></div>
+                  <div id="sulk-tier-zone" class="tier-sulk"></div>
+                </div>
+              </div>
+            </section>
+
+            <!-- Now Playing Card with Cheer / Skip Voting -->
+            <article class="card card-strong" aria-label="Now playing">
+              <div class="np-top">
+                <div class="np-picker">
+                  <span id="np-picker-initial" class="np-picker-badge">H</span>
+                  <span id="np-picker-label" class="label-sm">Picked by Host</span>
+                </div>
+                <span id="np-source-pill" class="pill pill-service">ViMusic</span>
+              </div>
+
+              <div class="np-track-row">
+                <div id="np-art" class="np-art" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 14.5c-2.49 0-4.5-2.01-4.5-4.5S9.51 7.5 12 7.5s4.5 2.01 4.5 4.5-2.01 4.5-4.5 4.5zm0-5.5c-.55 0-1 .45-1 1s.45 1 1 1 1-.45 1-1-.45-1-1-1z" />
+                  </svg>
+                </div>
+                <div class="np-track-meta">
+                  <h2 id="np-track-title" class="np-track-title">Waiting for playlists...</h2>
+                  <p id="np-track-artist" class="body-md">Add a Spotify or YouTube Music playlist</p>
+                </div>
+              </div>
+
+              <div>
+                <div class="progress-track">
+                  <div id="np-progress-fill" class="progress-fill" style="width: 48%;"></div>
+                </div>
+                <div class="progress-times">
+                  <span id="np-time-elapsed" class="mono-sm">1:48</span>
+                  <span id="np-time-total" class="mono-sm">3:42</span>
+                </div>
+              </div>
+
+              <div class="vote-row">
+                <button id="btn-cheer" class="vote-btn vote-cheer" type="button" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5.8 11.3 2 22l10.7-3.79" />
+                    <path d="M4 3h.01M22 8h.01M15 2h.01M22 20h.01" />
+                    <path d="m22 2-2.24.75a2.9 2.9 0 0 0-1.96 3.12c.1.86-.57 1.63-1.45 1.63h-.38c-.86 0-1.6.6-1.76 1.44L14 10" />
+                    <path d="m11 13 2 2" />
+                  </svg>
+                  <span id="cheer-label" class="tabular-nums">Cheer · 2</span>
+                </button>
+                <button id="btn-skip" class="vote-btn vote-skip" type="button" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="5 4 15 12 5 20 5 4" />
+                    <line x1="19" y1="5" x2="19" y2="19" />
+                  </svg>
+                  <span id="skip-label" class="tabular-nums">Skip · 1/3</span>
+                </button>
+              </div>
+            </article>
+
+            <!-- Up Next & Submitted Playlists -->
+            <section class="screen-main" style="gap: 10px;" aria-label="Queue and playlists">
+              <div class="section-head-row">
+                <div class="sub-tabs" role="tablist" aria-label="Room list view">
+                  <button id="tab-up-next" class="sub-tab-btn" type="button" role="tab" aria-selected="true">Up Next</button>
+                  <button id="tab-playlists" class="sub-tab-btn" type="button" role="tab" aria-selected="false">Playlists</button>
+                </div>
+                <span id="queue-summary-label" class="label-sm tabular-nums" style="color: var(--secondary);"></span>
+              </div>
+
+              <ul id="up-next-list" class="queue-list"></ul>
+              <ul id="playlists-list" class="queue-list hidden"></ul>
+            </section>
+          </div>
+
+          <footer class="screen-footer">
+            <div class="footer-grid-2">
+              <button id="live-add-playlist-btn" class="btn btn-primary" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="12" y1="5" x2="12" y2="19" />
+                  <line x1="5" y1="12" x2="19" y2="12" />
+                </svg>
+                <span>Add Playlist</span>
+              </button>
+              <button class="btn btn-secondary invite-share-btn" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                  <circle cx="9" cy="7" r="4" />
+                  <line x1="19" y1="8" x2="19" y2="14" />
+                  <line x1="22" y1="11" x2="16" y2="11" />
+                </svg>
+                <span>Invite Friends</span>
+              </button>
+            </div>
+            <p class="sync-note">Host&apos;s ViMusic app syncs new tracks automatically.</p>
+          </footer>
+        </section>
+
+        <!-- =======================================================
+             SCREEN 4: CUSTOMIZE AVATAR
+             ======================================================= -->
+        <section id="screen-customize-avatar" class="screen hidden" aria-label="Customize Avatar">
+          <div class="screen-main">
+            <div class="hero-stack">
+              <h1 class="display-title">Customize Avatar</h1>
+              <p class="body-md">
+                Pick your 3D character and dance floor vibe for the live room.
+              </p>
+            </div>
+
+            <!-- 3D Stage Preview Card -->
+            <section class="dancefloor-card" style="padding: 12px 14px;" aria-label="3D avatar preview">
+              <div class="dancefloor-head">
+                <span class="label-sm">Stage Preview</span>
+                <div style="display: flex; align-items: center; gap: 6px;">
+                  <button id="avatar-randomize-btn" class="btn-chip" type="button">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="16 3 21 3 21 8" />
+                      <line x1="4" y1="20" x2="21" y2="3" />
+                      <polyline points="21 16 21 21 16 21" />
+                      <line x1="15" y1="15" x2="21" y2="21" />
+                      <line x1="4" y1="4" x2="9" y2="9" />
+                    </svg>
+                    <span>Randomize</span>
+                  </button>
+                  <span id="preview-vibe-pill" class="pill" style="padding: 3px 10px;">Gentle</span>
+                </div>
+              </div>
+
+              <div class="stage-3d stage-preview-box">
+                <div id="preview-pedestal" class="preview-pedestal pedestal-gentle" aria-hidden="true"></div>
+                <div class="preview-rig-wrap">
+                  <div style="position: relative; display: flex; align-items: flex-end; justify-content: center;">
+                    <div id="preview-avatar-anim" class="preview-rig-anim avatar-3d-gentle">
+                      <svg id="clay-rig" viewBox="0 0 140 200" role="img" aria-label="Your customizable 3D clay avatar"></svg>
+                    </div>
+                    <div id="preview-prop-float" class="preview-prop-badge prop-float hidden" aria-hidden="true">
+                      <svg id="preview-prop-svg" viewBox="0 0 24 24"></svg>
+                    </div>
+                  </div>
+                  <div id="preview-shadow" class="preview-shadow-lg shadow-3d-gentle" aria-hidden="true"></div>
+                  <span id="preview-name" class="preview-nameplate">You</span>
+                </div>
+              </div>
+            </section>
+
+            <!-- 8-Part Body Selector Grid -->
+            <div class="part-tabs-grid" role="tablist" aria-label="Body parts">
+              <button class="part-tab-btn" type="button" role="tab" data-part="head" aria-selected="true">Head</button>
+              <button class="part-tab-btn" type="button" role="tab" data-part="hair" aria-selected="false">Hair</button>
+              <button class="part-tab-btn" type="button" role="tab" data-part="face" aria-selected="false">Face</button>
+              <button class="part-tab-btn" type="button" role="tab" data-part="torso" aria-selected="false">Torso</button>
+              <button class="part-tab-btn" type="button" role="tab" data-part="arms" aria-selected="false">Arms</button>
+              <button class="part-tab-btn" type="button" role="tab" data-part="legs" aria-selected="false">Legs</button>
+              <button class="part-tab-btn" type="button" role="tab" data-part="shoes" aria-selected="false">Shoes</button>
+              <button class="part-tab-btn" type="button" role="tab" data-part="stage" aria-selected="false">Stage</button>
+            </div>
+
+            <!-- Active Part Controls -->
+            <div id="part-controls" class="part-controls" role="tabpanel"></div>
+          </div>
+
+          <footer class="screen-footer">
+            <button id="save-avatar-btn" class="btn btn-primary btn-full" type="button">
+              Save &amp; Join Dance Floor
+            </button>
+          </footer>
+        </section>
+      </div>
+
+      <!-- =========================================================
+           ERROR VIEW
+           ========================================================= -->
+      <section id="error-view" class="screen hidden">
+        <div class="screen-main" style="justify-content: center; flex: 1;">
+          <div class="card card-strong">
+            <h1 id="error-title" class="section-title">Blend not found</h1>
+            <p id="error-message" class="body-md"></p>
+            <a href="/" class="btn btn-secondary btn-full">Go Home</a>
+          </div>
+        </div>
       </section>
     </main>
 

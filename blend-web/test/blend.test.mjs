@@ -38,9 +38,13 @@ test("parsePlaylistReference parses YouTube & YouTube Music playlist URLs", asyn
   assert.equal(watchWithList.playlistId, "PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i");
 });
 
-test("parsePlaylistReference rejects private YouTube system playlists and unsupported hosts", async () => {
+test("parsePlaylistReference rejects private YouTube/Spotify liked lists and unsupported hosts", async () => {
   await assert.rejects(
     () => parsePlaylistReference("https://music.youtube.com/playlist?list=LM"),
+    PlaylistResolveError
+  );
+  await assert.rejects(
+    () => parsePlaylistReference("https://open.spotify.com/collection/tracks"),
     PlaylistResolveError
   );
   await assert.rejects(

@@ -134,6 +134,12 @@ export async function parsePlaylistReference(rawInput) {
     };
   }
 
+  if (/^https?:\/\/(?:open|play)\.spotify\.com\/(?:intl-[a-z-]+\/)?collection\/tracks/i.test(expanded)) {
+    throw new PlaylistResolveError(
+      "Spotify Liked Songs is private and can't be shared directly. Copy those tracks into a Public playlist first."
+    );
+  }
+
   const youtubeId = parseYouTubePlaylistId(expanded);
   if (youtubeId) {
     if (PRIVATE_YOUTUBE_LISTS.has(youtubeId.toUpperCase())) {
