@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0d0e11" />
+    <title>ViMusic Blend</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <a href="/" class="brand">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <span>ViMusic Blend</span>
+        </a>
+        <button id="copy-link-btn" class="btn btn-ghost hidden" type="button">
+          Copy link
+        </button>
+      </header>
+
+      <!-- Landing view: / -->
+      <section id="home-view" class="stack hidden">
+        <div class="hero">
+          <p class="eyebrow">Collaborative Playlist Mixer</p>
+          <h1>Blend everyone&apos;s playlists into one mix.</h1>
+          <p class="subcopy">
+            Drop Spotify or YouTube Music playlist links — no sign-in needed.
+            Sync straight into ViMusic with shared songs boosted to the top.
+          </p>
+        </div>
+
+        <div class="card">
+          <h2>Create a Blend</h2>
+          <form id="create-blend-form" class="form">
+            <label class="field">
+              <span>Blend name</span>
+              <input
+                id="create-name"
+                type="text"
+                maxlength="80"
+                placeholder="Road Trip 2026"
+                required
+              />
+            </label>
+            <label class="field">
+              <span>Your name</span>
+              <input
+                id="create-host"
+                type="text"
+                maxlength="40"
+                placeholder="Alex"
+              />
+            </label>
+            <button id="create-submit" class="btn btn-primary" type="submit">
+              Create Blend Link
+            </button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>Have a Blend code?</h2>
+          <form id="join-blend-form" class="row-form">
+            <input
+              id="join-code"
+              type="text"
+              placeholder="Paste link or 8-letter code"
+              required
+            />
+            <button class="btn btn-secondary" type="submit">Open</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- Room view: /b/<code> -->
+      <section id="room-view" class="stack hidden">
+        <div class="room-header">
+          <div class="room-meta">
+            <span id="room-status-pill" class="pill pill-live">Open for playlists</span>
+            <span id="room-code-pill" class="pill pill-muted"></span>
+          </div>
+          <h1 id="room-title">Loading blend...</h1>
+          <p id="room-subtitle" class="subcopy"></p>
+        </div>
+
+        <div id="locked-banner" class="banner banner-warn hidden">
+          This blend is locked by the host and no longer accepting new playlists.
+        </div>
+
+        <div id="submit-card" class="card">
+          <h2>Add your playlist</h2>
+          <p class="hint">
+            Works with <strong>Spotify</strong> (Public) and
+            <strong>YouTube / YouTube Music</strong> (Public or Unlisted) links.
+          </p>
+
+          <form id="submission-form" class="form">
+            <label class="field">
+              <span>Your name</span>
+              <input
+                id="contributor-name"
+                type="text"
+                maxlength="40"
+                placeholder="Maya"
+                required
+              />
+            </label>
+
+            <label class="field">
+              <span>Playlist URL</span>
+              <input
+                id="playlist-url"
+                type="url"
+                inputmode="url"
+                placeholder="https://open.spotify.com/playlist/... or https://music.youtube.com/playlist?list=..."
+                required
+              />
+            </label>
+
+            <div id="preview-box" class="preview hidden"></div>
+            <div id="form-error" class="banner banner-error hidden"></div>
+
+            <button id="submit-btn" class="btn btn-primary" type="submit">
+              Add to Blend
+            </button>
+          </form>
+        </div>
+
+        <section class="stack-sm">
+          <div class="section-head">
+            <h2>In this blend</h2>
+            <span id="submission-count" class="muted"></span>
+          </div>
+          <div id="submissions-list" class="stack-sm"></div>
+        </section>
+      </section>
+
+      <!-- Error view -->
+      <section id="error-view" class="card hidden">
+        <h2 id="error-title">Blend not found</h2>
+        <p id="error-message" class="subcopy"></p>
+        <a href="/" class="btn btn-secondary" style="margin-top: 16px; display: inline-flex;">
+          Go home
+        </a>
+      </section>
+    </main>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "name": "vimusic-blend-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Shareable web companion for ViMusic Blend playlists (Spotify + YouTube Music)",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "dev": "node server.mjs",
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}

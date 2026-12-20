@@ -92,4 +92,6 @@ dependencies {
     implementation(projects.kugou)
 
     coreLibraryDesugaring(libs.desugaring)
+
+    testImplementation(testLibs.junit)
 }

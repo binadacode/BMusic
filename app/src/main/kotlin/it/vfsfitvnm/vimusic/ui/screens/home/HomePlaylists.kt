@@ -40,9 +40,15 @@ import it.vfsfitvnm.vimusic.enums.SortOrder
 import it.vfsfitvnm.vimusic.models.Playlist
 import it.vfsfitvnm.vimusic.models.PlaylistPreview
 import it.vfsfitvnm.vimusic.query
+import it.vfsfitvnm.vimusic.ui.components.LocalMenuState
+import it.vfsfitvnm.vimusic.ui.components.themed.BlendCreatedShareDialog
+import it.vfsfitvnm.vimusic.ui.components.themed.CreateBlendDialog
 import it.vfsfitvnm.vimusic.ui.components.themed.FloatingActionsContainerWithScrollToTop
 import it.vfsfitvnm.vimusic.ui.components.themed.Header
 import it.vfsfitvnm.vimusic.ui.components.themed.HeaderIconButton
+import it.vfsfitvnm.vimusic.ui.components.themed.JoinBlendDialog
+import it.vfsfitvnm.vimusic.ui.components.themed.Menu
+import it.vfsfitvnm.vimusic.ui.components.themed.MenuEntry
 import it.vfsfitvnm.vimusic.ui.components.themed.SecondaryTextButton
 import it.vfsfitvnm.vimusic.ui.components.themed.TextFieldDialog
 import it.vfsfitvnm.vimusic.ui.items.PlaylistItem
@@ -62,9 +68,22 @@ fun HomePlaylists(
     onSearchClick: () -> Unit,
 ) {
     val (colorPalette) = LocalAppearance.current
+    val menuState = LocalMenuState.current
 
     var isCreatingANewPlaylist by rememberSaveable {
         mutableStateOf(false)
+    }
+
+    var isCreatingBlend by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    var isJoiningBlend by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    var newlyCreatedBlend by rememberSaveable {
+        mutableStateOf<Pair<Long, Pair<String, String>>?>(null)
     }
 
     if (isCreatingANewPlaylist) {
@@ -77,6 +96,36 @@ fun HomePlaylists(
                 query {
                     Database.insert(Playlist(name = text))
                 }
+            }
+        )
+    }
+
+    if (isCreatingBlend) {
+        CreateBlendDialog(
+            onDismiss = { isCreatingBlend = false },
+            onBlendCreated = { playlist, shareUrl ->
+                newlyCreatedBlend = playlist.id to (playlist.name to shareUrl)
+            }
+        )
+    }
+
+    if (isJoiningBlend) {
+        JoinBlendDialog(
+            onDismiss = { isJoiningBlend = false },
+            onBlendJoined = { playlist ->
+                onPlaylistClick(playlist)
+            }
+        )
+    }
+
+    newlyCreatedBlend?.let { (playlistId, nameAndUrl) ->
+        val (blendName, shareUrl) = nameAndUrl
+        BlendCreatedShareDialog(
+            blendName = blendName,
+            shareUrl = shareUrl,
+            onDismiss = { newlyCreatedBlend = null },
+            onOpenBlend = {
+                onPlaylistClick(Playlist(id = playlistId, name = blendName))
             }
         )
     }
@@ -120,6 +169,36 @@ fun HomePlaylists(
                     SecondaryTextButton(
                         text = "New playlist",
                         onClick = { isCreatingANewPlaylist = true }
+                    )
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    SecondaryTextButton(
+                        text = "Blend",
+                        onClick = {
+                            menuState.display {
+                                Menu {
+                                    MenuEntry(
+                                        icon = R.drawable.sparkles,
+                                        text = "Create new blend",
+                                        secondaryText = "Get a web link for friends to add Spotify & YT Music playlists",
+                                        onClick = {
+                                            menuState.hide()
+                                            isCreatingBlend = true
+                                        }
+                                    )
+                                    MenuEntry(
+                                        icon = R.drawable.link,
+                                        text = "Join blend link",
+                                        secondaryText = "Import an existing blend room into ViMusic",
+                                        onClick = {
+                                            menuState.hide()
+                                            isJoiningBlend = true
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     )
 
                     Spacer(

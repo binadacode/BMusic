@@ -30,10 +30,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import it.vfsfitvnm.vimusic.Database
 import it.vfsfitvnm.vimusic.LocalPlayerAwareWindowInsets
+import it.vfsfitvnm.vimusic.blend.BlendApiClient
 import it.vfsfitvnm.vimusic.query
 import it.vfsfitvnm.vimusic.service.PlayerMediaBrowserService
 import it.vfsfitvnm.vimusic.ui.components.themed.Header
+import it.vfsfitvnm.vimusic.ui.components.themed.TextFieldDialog
 import it.vfsfitvnm.vimusic.ui.styling.LocalAppearance
+import it.vfsfitvnm.vimusic.utils.blendHostNameKey
+import it.vfsfitvnm.vimusic.utils.blendServerUrlKey
 import it.vfsfitvnm.vimusic.utils.isAtLeastAndroid12
 import it.vfsfitvnm.vimusic.utils.isAtLeastAndroid6
 import it.vfsfitvnm.vimusic.utils.isIgnoringBatteryOptimizations
@@ -82,6 +86,36 @@ fun OtherSettings() {
         }
 
     var pauseSearchHistory by rememberPreference(pauseSearchHistoryKey, false)
+    var blendServerUrl by rememberPreference(blendServerUrlKey, BlendApiClient.DEFAULT_SERVER_URL)
+    var blendHostName by rememberPreference(blendHostNameKey, "Host")
+
+    var isEditingBlendServer by remember { mutableStateOf(false) }
+    var isEditingBlendHostName by remember { mutableStateOf(false) }
+
+    if (isEditingBlendServer) {
+        TextFieldDialog(
+            hintText = BlendApiClient.DEFAULT_SERVER_URL,
+            initialTextInput = blendServerUrl.ifBlank { BlendApiClient.DEFAULT_SERVER_URL },
+            onDismiss = { isEditingBlendServer = false },
+            isTextInputValid = { true },
+            onDone = { text ->
+                blendServerUrl = BlendApiClient.normalizeServerUrl(text).ifEmpty {
+                    BlendApiClient.DEFAULT_SERVER_URL
+                }
+            }
+        )
+    }
+
+    if (isEditingBlendHostName) {
+        TextFieldDialog(
+            hintText = "Your display name",
+            initialTextInput = blendHostName,
+            onDismiss = { isEditingBlendHostName = false },
+            onDone = { text ->
+                blendHostName = text.trim().ifEmpty { "Host" }
+            }
+        )
+    }
 
     val queriesCount by remember {
         Database.queriesCount().distinctUntilChanged()
@@ -177,6 +211,24 @@ fun OtherSettings() {
             text = "When turning off battery optimizations is not enough",
             isChecked = isInvincibilityEnabled,
             onCheckedChange = { isInvincibilityEnabled = it }
+        )
+
+        SettingsGroupSpacer()
+
+        SettingsEntryGroupText(title = "BLEND")
+
+        SettingsDescription(text = "Configure your hosted ViMusic Blend web companion so friends can add Spotify and YouTube Music playlists via a web link.")
+
+        SettingsEntry(
+            title = "Blend server URL",
+            text = blendServerUrl.ifBlank { BlendApiClient.DEFAULT_SERVER_URL },
+            onClick = { isEditingBlendServer = true }
+        )
+
+        SettingsEntry(
+            title = "Your display name",
+            text = blendHostName.ifBlank { "Host" },
+            onClick = { isEditingBlendHostName = true }
         )
     }
 }

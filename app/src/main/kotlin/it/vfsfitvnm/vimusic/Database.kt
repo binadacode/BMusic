@@ -38,6 +38,7 @@ import it.vfsfitvnm.vimusic.enums.SongSortBy
 import it.vfsfitvnm.vimusic.enums.SortOrder
 import it.vfsfitvnm.vimusic.models.Album
 import it.vfsfitvnm.vimusic.models.Artist
+import it.vfsfitvnm.vimusic.models.BlendRoom
 import it.vfsfitvnm.vimusic.models.SongWithContentLength
 import it.vfsfitvnm.vimusic.models.Event
 import it.vfsfitvnm.vimusic.models.Format
@@ -53,6 +54,7 @@ import it.vfsfitvnm.vimusic.models.SongAlbumMap
 import it.vfsfitvnm.vimusic.models.SongArtistMap
 import it.vfsfitvnm.vimusic.models.SongPlaylistMap
 import it.vfsfitvnm.vimusic.models.SortedSongPlaylistMap
+import it.vfsfitvnm.vimusic.models.TrackMatchCache
 import kotlin.jvm.Throws
 import kotlinx.coroutines.flow.Flow
 
@@ -111,6 +113,46 @@ interface Database {
     @Query("SELECT * FROM Song WHERE likedAt IS NOT NULL ORDER BY likedAt DESC")
     @RewriteQueriesToDropUnusedColumns
     fun favorites(): Flow<List<Song>>
+
+    @Query("SELECT * FROM Song WHERE likedAt IS NOT NULL ORDER BY likedAt DESC")
+    fun favoritesOnce(): List<Song>
+
+    @Query("SELECT * FROM Song WHERE id = :id")
+    fun songOnce(id: String): Song?
+
+    @Query("SELECT * FROM Playlist WHERE id = :id")
+    fun playlistOnce(id: Long): Playlist?
+
+    @Query("SELECT Song.* FROM Song JOIN SongPlaylistMap ON Song.id = SongPlaylistMap.songId WHERE SongPlaylistMap.playlistId = :playlistId ORDER BY SongPlaylistMap.position ASC")
+    fun playlistSongsOnce(playlistId: Long): List<Song>
+
+    @Transaction
+    @Query("SELECT id, name, (SELECT COUNT(*) FROM SongPlaylistMap WHERE playlistId = Playlist.id) as songCount FROM Playlist WHERE id NOT IN (SELECT playlistId FROM BlendRoom) ORDER BY name ASC")
+    fun nonBlendPlaylistPreviews(): Flow<List<PlaylistPreview>>
+
+    @Query("SELECT * FROM BlendRoom WHERE playlistId = :playlistId")
+    fun blendRoom(playlistId: Long): Flow<BlendRoom?>
+
+    @Query("SELECT * FROM BlendRoom WHERE playlistId = :playlistId")
+    fun blendRoomOnce(playlistId: Long): BlendRoom?
+
+    @Query("SELECT * FROM BlendRoom WHERE roomCode = :roomCode LIMIT 1")
+    fun blendRoomByCode(roomCode: String): BlendRoom?
+
+    @Query("SELECT playlistId FROM BlendRoom")
+    fun blendPlaylistIds(): Flow<List<Long>>
+
+    @Upsert
+    fun upsert(blendRoom: BlendRoom)
+
+    @Update
+    fun update(blendRoom: BlendRoom)
+
+    @Query("SELECT * FROM TrackMatchCache WHERE cacheKey = :cacheKey")
+    fun trackMatch(cacheKey: String): TrackMatchCache?
+
+    @Upsert
+    fun upsert(trackMatchCache: TrackMatchCache)
 
     @Query("SELECT * FROM QueuedMediaItem")
     fun queue(): List<QueuedMediaItem>
@@ -446,11 +488,13 @@ interface Database {
         Format::class,
         Event::class,
         Lyrics::class,
+        BlendRoom::class,
+        TrackMatchCache::class,
     ],
     views = [
         SortedSongPlaylistMap::class
     ],
-    version = 23,
+    version = 24,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
@@ -471,6 +515,7 @@ interface Database {
         AutoMigration(from = 19, to = 20),
         AutoMigration(from = 20, to = 21, spec = DatabaseInitializer.From20To21Migration::class),
         AutoMigration(from = 21, to = 22, spec = DatabaseInitializer.From21To22Migration::class),
+        AutoMigration(from = 23, to = 24),
     ],
 )
 @TypeConverters(Converters::class)

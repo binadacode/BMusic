@@ -4,14 +4,20 @@ import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.ripple.rememberRipple
@@ -19,9 +25,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import it.vfsfitvnm.compose.persist.persist
 import it.vfsfitvnm.innertube.Innertube
@@ -36,6 +46,9 @@ import it.vfsfitvnm.vimusic.Database
 import it.vfsfitvnm.vimusic.LocalPlayerAwareWindowInsets
 import it.vfsfitvnm.vimusic.LocalPlayerServiceBinder
 import it.vfsfitvnm.vimusic.R
+import it.vfsfitvnm.vimusic.blend.BlendApiClient
+import it.vfsfitvnm.vimusic.blend.BlendSyncManager
+import it.vfsfitvnm.vimusic.models.BlendRoom
 import it.vfsfitvnm.vimusic.models.PlaylistWithSongs
 import it.vfsfitvnm.vimusic.models.Song
 import it.vfsfitvnm.vimusic.models.SongPlaylistMap
@@ -46,12 +59,15 @@ import it.vfsfitvnm.vimusic.ui.components.themed.ConfirmationDialog
 import it.vfsfitvnm.vimusic.ui.components.themed.FloatingActionsContainerWithScrollToTop
 import it.vfsfitvnm.vimusic.ui.components.themed.Header
 import it.vfsfitvnm.vimusic.ui.components.themed.HeaderIconButton
+import it.vfsfitvnm.vimusic.ui.components.themed.HostSourcePickerDialog
 import it.vfsfitvnm.vimusic.ui.components.themed.IconButton
 import it.vfsfitvnm.vimusic.ui.components.themed.InPlaylistMediaItemMenu
 import it.vfsfitvnm.vimusic.ui.components.themed.Menu
 import it.vfsfitvnm.vimusic.ui.components.themed.MenuEntry
 import it.vfsfitvnm.vimusic.ui.components.themed.SecondaryTextButton
 import it.vfsfitvnm.vimusic.ui.components.themed.TextFieldDialog
+import it.vfsfitvnm.vimusic.ui.components.themed.copyBlendLink
+import it.vfsfitvnm.vimusic.ui.components.themed.shareBlendLink
 import it.vfsfitvnm.vimusic.ui.items.SongItem
 import it.vfsfitvnm.vimusic.ui.styling.Dimensions
 import it.vfsfitvnm.vimusic.ui.styling.LocalAppearance
@@ -61,8 +77,13 @@ import it.vfsfitvnm.vimusic.utils.completed
 import it.vfsfitvnm.vimusic.utils.enqueue
 import it.vfsfitvnm.vimusic.utils.forcePlayAtIndex
 import it.vfsfitvnm.vimusic.utils.forcePlayFromBeginning
+import it.vfsfitvnm.vimusic.utils.medium
+import it.vfsfitvnm.vimusic.utils.secondary
+import it.vfsfitvnm.vimusic.utils.semiBold
+import it.vfsfitvnm.vimusic.utils.toast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
@@ -73,14 +94,49 @@ fun LocalPlaylistSongs(
     playlistId: Long,
     onDelete: () -> Unit,
 ) {
-    val (colorPalette) = LocalAppearance.current
+    val (colorPalette, typography) = LocalAppearance.current
     val binder = LocalPlayerServiceBinder.current
     val menuState = LocalMenuState.current
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
 
     var playlistWithSongs by persist<PlaylistWithSongs?>("localPlaylist/$playlistId/playlistWithSongs")
+    var blendRoom by persist<BlendRoom?>("localPlaylist/$playlistId/blendRoom")
 
     LaunchedEffect(Unit) {
         Database.playlistWithSongs(playlistId).filterNotNull().collect { playlistWithSongs = it }
+    }
+
+    LaunchedEffect(Unit) {
+        Database.blendRoom(playlistId).collect { blendRoom = it }
+    }
+
+    var isSyncingBlend by rememberSaveable { mutableStateOf(false) }
+    var syncStatusText by rememberSaveable { mutableStateOf<String?>(null) }
+    var isPickingHostSource by rememberSaveable { mutableStateOf(false) }
+
+    fun triggerBlendSync() {
+        if (isSyncingBlend) return
+        isSyncingBlend = true
+        syncStatusText = "Syncing blend..."
+        coroutineScope.launch {
+            val result = BlendSyncManager.syncBlend(playlistId) { progress ->
+                syncStatusText = progress
+            }
+            isSyncingBlend = false
+            syncStatusText = null
+            result.fold(
+                onSuccess = { summary ->
+                    val sharedNote = if (summary.sharedSongs > 0) {
+                        " (${summary.sharedSongs} shared)"
+                    } else ""
+                    context.toast("Blend synced: ${summary.totalSongs} songs$sharedNote")
+                },
+                onFailure = { err ->
+                    context.toast(err.message ?: "Failed to sync Blend")
+                }
+            )
+        }
     }
 
     val lazyListState = rememberLazyListState()
@@ -93,8 +149,31 @@ fun LocalPlaylistSongs(
                 Database.move(playlistId, fromIndex, toIndex)
             }
         },
-        extraItemCount = 1
+        extraItemCount = if (blendRoom != null) 2 else 1
     )
+
+    if (isPickingHostSource) {
+        blendRoom?.let { room ->
+            HostSourcePickerDialog(
+                currentSourceType = room.hostSourceType,
+                currentPlaylistId = room.hostSourcePlaylistId,
+                onDismiss = { isPickingHostSource = false },
+                onSelect = { option ->
+                    coroutineScope.launch {
+                        withContext(Dispatchers.IO) {
+                            Database.upsert(
+                                room.copy(
+                                    hostSourceType = option.sourceType(),
+                                    hostSourcePlaylistId = option.playlistId()
+                                )
+                            )
+                        }
+                        triggerBlendSync()
+                    }
+                }
+            )
+        }
+    }
 
     var isRenaming by rememberSaveable {
         mutableStateOf(false)
@@ -108,6 +187,17 @@ fun LocalPlaylistSongs(
             onDone = { text ->
                 query {
                     playlistWithSongs?.playlist?.copy(name = text)?.let(Database::update)
+                }
+                val room = blendRoom
+                if (room?.hostSecret != null) {
+                    coroutineScope.launch {
+                        BlendApiClient.updateRoom(
+                            serverUrl = room.serverUrl,
+                            code = room.roomCode,
+                            hostSecret = room.hostSecret,
+                            name = text
+                        )
+                    }
                 }
             }
         )
@@ -176,6 +266,53 @@ fun LocalPlaylistSongs(
                         onClick = {
                             menuState.display {
                                 Menu {
+                                    blendRoom?.let { room ->
+                                        MenuEntry(
+                                            icon = R.drawable.sync,
+                                            text = if (isSyncingBlend) "Syncing..." else "Sync Blend",
+                                            onClick = {
+                                                menuState.hide()
+                                                triggerBlendSync()
+                                            }
+                                        )
+
+                                        MenuEntry(
+                                            icon = R.drawable.share_social,
+                                            text = "Share invite link",
+                                            onClick = {
+                                                menuState.hide()
+                                                shareBlendLink(
+                                                    context = context,
+                                                    blendName = playlistWithSongs?.playlist?.name ?: "Blend",
+                                                    shareUrl = room.shareUrl
+                                                )
+                                            }
+                                        )
+
+                                        MenuEntry(
+                                            icon = R.drawable.link,
+                                            text = "Copy invite link",
+                                            onClick = {
+                                                menuState.hide()
+                                                copyBlendLink(context, room.shareUrl)
+                                            }
+                                        )
+
+                                        MenuEntry(
+                                            icon = R.drawable.person,
+                                            text = "Change my playlist",
+                                            secondaryText = when (room.hostSourceType) {
+                                                BlendRoom.HOST_SOURCE_FAVORITES -> "Currently: Favorites (Liked Songs)"
+                                                BlendRoom.HOST_SOURCE_NONE -> "Currently: None"
+                                                else -> "Currently: Custom local playlist"
+                                            },
+                                            onClick = {
+                                                menuState.hide()
+                                                isPickingHostSource = true
+                                            }
+                                        )
+                                    }
+
                                     playlistWithSongs?.playlist?.browseId?.let { browseId ->
                                         MenuEntry(
                                             icon = R.drawable.sync,
@@ -229,6 +366,59 @@ fun LocalPlaylistSongs(
                             }
                         }
                     )
+                }
+            }
+
+            blendRoom?.let { room ->
+                item(
+                    key = "blend_banner",
+                    contentType = 1
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .background(colorPalette.background1, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        BasicText(
+                            text = syncStatusText
+                                ?: room.contributorSummary?.let { "Blend • $it" }
+                                ?: "Blend • Share link so friends can add playlists",
+                            style = typography.xxs.medium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SecondaryTextButton(
+                                text = if (isSyncingBlend) "Syncing..." else "Sync",
+                                enabled = !isSyncingBlend,
+                                onClick = { triggerBlendSync() }
+                            )
+
+                            SecondaryTextButton(
+                                text = "Share link",
+                                onClick = {
+                                    shareBlendLink(
+                                        context = context,
+                                        blendName = playlistWithSongs?.playlist?.name ?: "Blend",
+                                        shareUrl = room.shareUrl
+                                    )
+                                }
+                            )
+
+                            SecondaryTextButton(
+                                text = "My playlist",
+                                enabled = !isSyncingBlend,
+                                onClick = { isPickingHostSource = true }
+                            )
+                        }
+                    }
                 }
             }
 

@@ -44,6 +44,8 @@ const val liveUpdatesEnabledKey = "liveUpdatesEnabled"
 const val liveUpdatesHideMediaNotificationKey = "liveUpdatesHideMediaNotification"
 const val liveUpdatePillStyleKey = "liveUpdatePillStyle"
 const val liveUpdateIconStyleKey = "liveUpdateIconStyle"
+const val blendServerUrlKey = "blendServerUrl"
+const val blendHostNameKey = "blendHostName"
 
 inline fun <reified T : Enum<T>> SharedPreferences.getEnum(
     key: String,
