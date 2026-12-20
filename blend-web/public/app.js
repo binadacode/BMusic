@@ -1,4 +1,5 @@
 import {
+  DANCE_STYLES,
   DEFAULT_AVATAR,
   HAIR_COLORS,
   PANTS_COLORS,
@@ -12,7 +13,7 @@ import {
   renderAvatarOptionPreview,
   renderAvatarRigInner,
   saveAvatarConfig,
-} from "./avatar.js?v=live5";
+} from "./avatar.js?v=live7";
 
 const STORAGE_THEME = "vimusic_blend_theme_v2";
 const STORAGE_NAME = "vimusic_blend_contributor_name";
@@ -1462,18 +1463,26 @@ async function initRoom(code) {
     clayRig.innerHTML = renderAvatarRigInner(avatarDraft, "studio");
     previewName.textContent = avatarDraft.name?.trim() || "You";
 
-    if (avatarDraft.vibe === "cheer") {
-      previewAvatarAnim.className = "preview-rig-anim avatar-3d-hype";
-      previewShadow.className = "preview-shadow-lg shadow-3d-hype";
-      previewVibePill.textContent = "Hype Cheer";
-    } else if (avatarDraft.vibe === "skip") {
-      previewAvatarAnim.className = "preview-rig-anim avatar-3d-sulk";
+    const danceId = DANCE_STYLES.some((d) => d.id === avatarDraft.danceStyle)
+      ? avatarDraft.danceStyle
+      : "groove";
+    const danceInfo = DANCE_STYLES.find((d) => d.id === danceId) || DANCE_STYLES[0];
+    const vibe =
+      avatarDraft.vibe === "cheer" || avatarDraft.vibe === "skip"
+        ? avatarDraft.vibe
+        : "gentle";
+
+    previewAvatarAnim.className = `preview-rig-anim dance-${danceId} vibe-${vibe}`;
+
+    if (vibe === "skip") {
       previewShadow.className = "preview-shadow-lg shadow-3d-sulk";
       previewVibePill.textContent = "Sulk";
+    } else if (vibe === "cheer") {
+      previewShadow.className = `preview-shadow-lg ${danceId === "hype" ? "shadow-3d-hype" : "shadow-3d-gentle"}`;
+      previewVibePill.textContent = `${danceInfo.label} · Hype`;
     } else {
-      previewAvatarAnim.className = "preview-rig-anim avatar-3d-gentle";
-      previewShadow.className = "preview-shadow-lg shadow-3d-gentle";
-      previewVibePill.textContent = "Gentle";
+      previewShadow.className = `preview-shadow-lg ${danceId === "hype" ? "shadow-3d-hype" : "shadow-3d-gentle"}`;
+      previewVibePill.textContent = danceInfo.label;
     }
 
     const pedMap = {
@@ -1483,7 +1492,7 @@ async function initRoom(code) {
       obsidian: "pedestal-obsidian",
     };
     const pedClass =
-      avatarDraft.vibe === "skip" && avatarDraft.pedestal === "oat"
+      vibe === "skip" && avatarDraft.pedestal === "oat"
         ? "pedestal-sulk"
         : pedMap[avatarDraft.pedestal] || "pedestal-gentle";
     previewPedestal.className = `preview-pedestal ${pedClass}`;
@@ -1499,7 +1508,7 @@ async function initRoom(code) {
 
   function renderChoiceRow(title, options, currentId, field) {
     const gridCls =
-      options.length === 3
+      options.length === 3 || options.length === 6
         ? "choice-grid-3"
         : options.length === 5
         ? "choice-grid-5"
@@ -1675,10 +1684,16 @@ async function initRoom(code) {
           <input id="avatar-floor-name" class="input" type="text" maxlength="12" value="${escapeHtml(avatarDraft.name)}" placeholder="Enter your name" />
         </div>` +
         renderChoiceRow(
-          "Dance Vibe",
+          "Dance Style",
+          DANCE_STYLES,
+          avatarDraft.danceStyle || "groove",
+          "danceStyle"
+        ) +
+        renderChoiceRow(
+          "Stage Energy",
           [
-            { id: "gentle", label: "Gentle" },
-            { id: "cheer", label: "Hype Cheer" },
+            { id: "gentle", label: "Chill" },
+            { id: "cheer", label: "Hype" },
             { id: "skip", label: "Sulk" },
           ],
           avatarDraft.vibe,
@@ -1722,6 +1737,9 @@ async function initRoom(code) {
         const field = btn.dataset.avField;
         const val = btn.dataset.avVal;
         avatarDraft[field] = val;
+        if (field === "danceStyle" && avatarDraft.vibe === "skip") {
+          avatarDraft.vibe = "gentle";
+        }
         renderAvatarStudio();
       });
     });
@@ -1734,6 +1752,16 @@ async function initRoom(code) {
     renderAvatarPreview();
     renderAvatarPartControls();
   }
+
+  previewVibePill.addEventListener("click", () => {
+    const currentIdx = DANCE_STYLES.findIndex((d) => d.id === (avatarDraft.danceStyle || "groove"));
+    const nextIdx = (currentIdx + 1) % DANCE_STYLES.length;
+    avatarDraft.danceStyle = DANCE_STYLES[nextIdx].id;
+    if (avatarDraft.vibe === "skip") {
+      avatarDraft.vibe = "gentle";
+    }
+    renderAvatarStudio();
+  });
 
   document.querySelectorAll(".part-tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {

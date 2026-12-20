@@ -79,6 +79,7 @@ data class BlendAvatarDto(
     val pantsColor: String = "charcoal",
     val shoeStyle: String = "sneakers",
     val shoeColor: String = "white",
+    val danceStyle: String = "groove",
     val vibe: String = "gentle",
     val pedestal: String = "oat",
     val prop: String = "none"
@@ -399,6 +400,7 @@ object BlendApiClient {
             pantsColor = str("pantsColor", "charcoal"),
             shoeStyle = str("shoeStyle", "sneakers"),
             shoeColor = str("shoeColor", "white"),
+            danceStyle = str("danceStyle", "groove"),
             vibe = str("vibe", "gentle"),
             pedestal = str("pedestal", "oat"),
             prop = str("prop", "none")

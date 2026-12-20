@@ -51,6 +51,15 @@ export const PROPS_MAP = {
   mic: { label: "Mic", svg: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/>' },
 };
 
+export const DANCE_STYLES = [
+  { id: "groove", label: "Two-Step" },
+  { id: "disco", label: "Disco" },
+  { id: "shuffle", label: "Shuffle" },
+  { id: "robot", label: "Robot" },
+  { id: "hype", label: "Party Jump" },
+  { id: "headbang", label: "Headbang" },
+];
+
 export const DEFAULT_AVATAR = {
   name: "You",
   headShape: "round",
@@ -68,6 +77,7 @@ export const DEFAULT_AVATAR = {
   pantsColor: "charcoal",
   shoeStyle: "sneakers",
   shoeColor: "white",
+  danceStyle: "groove",
   vibe: "gentle",
   pedestal: "oat",
   prop: "none",
@@ -125,6 +135,7 @@ export function createDeterministicAvatar(name, seedOffset = 0) {
     pantsColor: pick(PANTS_COLORS, 3).id,
     shoeStyle: pick(["sneakers", "hightops", "boots", "slides"], 9),
     shoeColor: pick(SHOE_COLORS, 14).id,
+    danceStyle: pick(DANCE_STYLES, 18).id,
     pedestal: "oat",
     prop: "none",
   };
@@ -149,6 +160,7 @@ export function createRandomAvatar(currentName = "You") {
     pantsColor: pick(PANTS_COLORS).id,
     shoeStyle: pick(["sneakers", "hightops", "boots", "slides"]),
     shoeColor: pick(SHOE_COLORS).id,
+    danceStyle: pick(DANCE_STYLES).id,
     vibe: pick(["gentle", "cheer", "skip"]),
     pedestal: pick(["oat", "terracotta", "cobalt", "obsidian"]),
     prop: pick(Object.keys(PROPS_MAP)),
@@ -206,114 +218,129 @@ function buildBackHair(hairStyle, p) {
   return "";
 }
 
-function buildLegs(pantsStyle, p) {
+function buildLegSide(side, pantsStyle, p) {
+  const isLeft = side === "l";
   const legWidth = pantsStyle === "cargo" ? 18 : pantsStyle === "slim" ? 13 : 16;
-  const legL = 50 + (16 - legWidth) / 2;
-  const legR = 74 + (16 - legWidth) / 2;
+  const legX = (isLeft ? 50 : 74) + (16 - legWidth) / 2;
   if (pantsStyle === "shorts") {
+    const shortX = isLeft ? 49 : 73;
+    const calfX = isLeft ? 52 : 76;
     return `
-      <rect x="49" y="130" width="18" height="22" rx="7" fill="url(#${p.gPants})"/>
-      <rect x="73" y="130" width="18" height="22" rx="7" fill="url(#${p.gPants})"/>
-      <rect x="52" y="148" width="12" height="24" rx="6" fill="url(#${p.gSkin})"/>
-      <rect x="76" y="148" width="12" height="24" rx="6" fill="url(#${p.gSkin})"/>
+      <rect x="${shortX}" y="126" width="18" height="26" rx="7" fill="url(#${p.gPants})"/>
+      <rect x="${calfX}" y="148" width="12" height="24" rx="6" fill="url(#${p.gSkin})"/>
     `;
   }
+  const pocket =
+    pantsStyle === "cargo"
+      ? isLeft
+        ? `<rect x="${legX - 2}" y="144" width="6" height="10" rx="2" fill="${p.pants.shadow}"/>`
+        : `<rect x="${legX + legWidth - 4}" y="144" width="6" height="10" rx="2" fill="${p.pants.shadow}"/>`
+      : "";
   return `
-    <rect x="${legL}" y="130" width="${legWidth}" height="42" rx="7" fill="url(#${p.gPants})"/>
-    <rect x="${legR}" y="130" width="${legWidth}" height="42" rx="7" fill="url(#${p.gPants})"/>
-    ${
-      pantsStyle === "cargo"
-        ? `<rect x="${legL - 2}" y="144" width="6" height="10" rx="2" fill="${p.pants.shadow}"/>
-           <rect x="${legR + legWidth - 4}" y="144" width="6" height="10" rx="2" fill="${p.pants.shadow}"/>`
-        : ""
-    }
+    <rect x="${legX}" y="126" width="${legWidth}" height="46" rx="7" fill="url(#${p.gPants})"/>
+    ${pocket}
   `;
 }
 
-function buildShoes(shoeStyle, p) {
+function buildLegs(pantsStyle, p) {
+  return buildLegSide("l", pantsStyle, p) + buildLegSide("r", pantsStyle, p);
+}
+
+function buildShoeSide(side, shoeStyle, p) {
+  const isLeft = side === "l";
   if (shoeStyle === "boots") {
     return `
-      <rect x="46" y="164" width="22" height="18" rx="6" fill="url(#${p.gShoe})"/>
-      <rect x="72" y="164" width="22" height="18" rx="6" fill="url(#${p.gShoe})"/>
-      <rect x="45" y="178" width="24" height="5" rx="2.5" fill="#1C1C19"/>
-      <rect x="71" y="178" width="24" height="5" rx="2.5" fill="#1C1C19"/>
+      <rect x="${isLeft ? 46 : 72}" y="164" width="22" height="18" rx="6" fill="url(#${p.gShoe})"/>
+      <rect x="${isLeft ? 45 : 71}" y="178" width="24" height="5" rx="2.5" fill="#1C1C19"/>
     `;
   }
   if (shoeStyle === "hightops") {
     return `
-      <rect x="47" y="165" width="21" height="16" rx="6" fill="url(#${p.gShoe})"/>
-      <rect x="72" y="165" width="21" height="16" rx="6" fill="url(#${p.gShoe})"/>
-      <rect x="46" y="177" width="23" height="5" rx="2.5" fill="#F6F3EE"/>
-      <rect x="71" y="177" width="23" height="5" rx="2.5" fill="#F6F3EE"/>
+      <rect x="${isLeft ? 47 : 72}" y="165" width="21" height="16" rx="6" fill="url(#${p.gShoe})"/>
+      <rect x="${isLeft ? 46 : 71}" y="177" width="23" height="5" rx="2.5" fill="#F6F3EE"/>
     `;
   }
   if (shoeStyle === "slides") {
     return `
-      <rect x="48" y="169" width="18" height="11" rx="5" fill="url(#${p.gSkin})"/>
-      <rect x="74" y="169" width="18" height="11" rx="5" fill="url(#${p.gSkin})"/>
-      <rect x="46" y="171" width="22" height="7" rx="3.5" fill="url(#${p.gShoe})"/>
-      <rect x="72" y="171" width="22" height="7" rx="3.5" fill="url(#${p.gShoe})"/>
+      <rect x="${isLeft ? 48 : 74}" y="169" width="18" height="11" rx="5" fill="url(#${p.gSkin})"/>
+      <rect x="${isLeft ? 46 : 72}" y="171" width="22" height="7" rx="3.5" fill="url(#${p.gShoe})"/>
     `;
   }
   return `
-    <rect x="46" y="169" width="22" height="13" rx="6" fill="url(#${p.gShoe})"/>
-    <rect x="72" y="169" width="22" height="13" rx="6" fill="url(#${p.gShoe})"/>
-    <rect x="45" y="178" width="24" height="4" rx="2" fill="#E5E2DD"/>
-    <rect x="71" y="178" width="24" height="4" rx="2" fill="#E5E2DD"/>
+    <rect x="${isLeft ? 46 : 72}" y="169" width="22" height="13" rx="6" fill="url(#${p.gShoe})"/>
+    <rect x="${isLeft ? 45 : 71}" y="178" width="24" height="4" rx="2" fill="#E5E2DD"/>
   `;
+}
+
+function buildShoes(shoeStyle, p) {
+  return buildShoeSide("l", shoeStyle, p) + buildShoeSide("r", shoeStyle, p);
 }
 
 function buildArms(armPose, sleeve, p) {
   const sleeveFill = sleeve === "long" ? `url(#${p.gTop})` : `url(#${p.gSkin})`;
-  const cuffMarkup = (x, y, rot) =>
+  const downCuff = (x, y, rot, cx, cy) =>
     sleeve === "short"
-      ? `<rect x="${x - 1}" y="${y - 2}" width="16" height="16" rx="7" fill="url(#${p.gTop})" transform="rotate(${rot} ${x + 7} ${y + 6})"/>`
+      ? `<rect x="${x}" y="${y}" width="15" height="17" rx="7.5" fill="url(#${p.gTop})" transform="rotate(${rot} ${cx} ${cy})"/>`
       : sleeve === "rolled"
-      ? `<rect x="${x - 1}" y="${y - 2}" width="16" height="24" rx="7" fill="url(#${p.gTop})" transform="rotate(${rot} ${x + 7} ${y + 6})"/>`
+      ? `<rect x="${x}" y="${y}" width="15" height="26" rx="7.5" fill="url(#${p.gTop})" transform="rotate(${rot} ${cx} ${cy})"/>`
+      : "";
+  const upCuff = (x, rot, cx, cy) =>
+    sleeve === "short"
+      ? `<rect x="${x}" y="77" width="15" height="19" rx="7.5" fill="url(#${p.gTop})" transform="rotate(${rot} ${cx} ${cy})"/>`
+      : sleeve === "rolled"
+      ? `<rect x="${x}" y="69" width="15" height="27" rx="7.5" fill="url(#${p.gTop})" transform="rotate(${rot} ${cx} ${cy})"/>`
       : "";
 
   if (armPose === "wave") {
     return `
-      <g>
-        <rect x="31" y="84" width="14" height="42" rx="7" fill="${sleeveFill}" transform="rotate(14 38 90)"/>
-        ${cuffMarkup(31, 84, 14)}
-        <circle cx="31" cy="126" r="7" fill="url(#${p.gSkin})"/>
-        <rect x="97" y="48" width="14" height="42" rx="7" fill="${sleeveFill}" transform="rotate(28 104 84)"/>
-        ${cuffMarkup(97, 74, 28)}
-        <circle cx="115" cy="50" r="7" fill="url(#${p.gSkin})"/>
+      <g class="rig-arm-l">
+        <rect x="35" y="83" width="14" height="45" rx="7" fill="${sleeveFill}" transform="rotate(14 42 90)"/>
+        ${downCuff(34.5, 82, 14, 42, 90)}
+        <circle cx="34" cy="123" r="7" fill="url(#${p.gSkin})"/>
+      </g>
+      <g class="rig-arm-r">
+        <rect x="91" y="48" width="14" height="49" rx="7" fill="${sleeveFill}" transform="rotate(26 98 90)"/>
+        ${upCuff(90.5, 26, 98, 90)}
+        <circle cx="115" cy="54" r="7" fill="url(#${p.gSkin})"/>
       </g>
     `;
   }
   if (armPose === "hype") {
     return `
-      <g>
-        <rect x="28" y="48" width="14" height="42" rx="7" fill="${sleeveFill}" transform="rotate(-28 35 84)"/>
-        ${cuffMarkup(28, 74, -28)}
-        <circle cx="24" cy="50" r="7" fill="url(#${p.gSkin})"/>
-        <rect x="98" y="48" width="14" height="42" rx="7" fill="${sleeveFill}" transform="rotate(28 105 84)"/>
-        ${cuffMarkup(98, 74, 28)}
-        <circle cx="116" cy="50" r="7" fill="url(#${p.gSkin})"/>
+      <g class="rig-arm-l">
+        <rect x="35" y="48" width="14" height="49" rx="7" fill="${sleeveFill}" transform="rotate(-26 42 90)"/>
+        ${upCuff(34.5, -26, 42, 90)}
+        <circle cx="25" cy="54" r="7" fill="url(#${p.gSkin})"/>
+      </g>
+      <g class="rig-arm-r">
+        <rect x="91" y="48" width="14" height="49" rx="7" fill="${sleeveFill}" transform="rotate(26 98 90)"/>
+        ${upCuff(90.5, 26, 98, 90)}
+        <circle cx="115" cy="54" r="7" fill="url(#${p.gSkin})"/>
       </g>
     `;
   }
   if (armPose === "hips") {
     return `
-      <g>
-        <path d="M44 86 C26 92, 26 112, 46 118" fill="none" stroke="${sleeve === "long" ? p.top.hex : p.skin.hex}" stroke-width="13" stroke-linecap="round"/>
-        <path d="M96 86 C114 92, 114 112, 94 118" fill="none" stroke="${sleeve === "long" ? p.top.hex : p.skin.hex}" stroke-width="13" stroke-linecap="round"/>
+      <g class="rig-arm-l">
+        <path d="M44 90 C26 95, 26 113, 46 118" fill="none" stroke="${sleeve === "long" ? p.top.hex : p.skin.hex}" stroke-width="13" stroke-linecap="round"/>
         <circle cx="46" cy="118" r="6.5" fill="url(#${p.gSkin})"/>
+      </g>
+      <g class="rig-arm-r">
+        <path d="M96 90 C114 95, 114 113, 94 118" fill="none" stroke="${sleeve === "long" ? p.top.hex : p.skin.hex}" stroke-width="13" stroke-linecap="round"/>
         <circle cx="94" cy="118" r="6.5" fill="url(#${p.gSkin})"/>
       </g>
     `;
   }
   return `
-    <g>
-      <rect x="31" y="84" width="14" height="42" rx="7" fill="${sleeveFill}" transform="rotate(12 38 90)"/>
-      ${cuffMarkup(31, 84, 12)}
-      <circle cx="32" cy="126" r="7" fill="url(#${p.gSkin})"/>
-      <rect x="95" y="84" width="14" height="42" rx="7" fill="${sleeveFill}" transform="rotate(-12 102 90)"/>
-      ${cuffMarkup(95, 84, -12)}
-      <circle cx="108" cy="126" r="7" fill="url(#${p.gSkin})"/>
+    <g class="rig-arm-l">
+      <rect x="35" y="83" width="14" height="45" rx="7" fill="${sleeveFill}" transform="rotate(14 42 90)"/>
+      ${downCuff(34.5, 82, 14, 42, 90)}
+      <circle cx="34" cy="123" r="7" fill="url(#${p.gSkin})"/>
+    </g>
+    <g class="rig-arm-r">
+      <rect x="91" y="83" width="14" height="45" rx="7" fill="${sleeveFill}" transform="rotate(-14 98 90)"/>
+      ${downCuff(90.5, 82, -14, 98, 90)}
+      <circle cx="106" cy="123" r="7" fill="url(#${p.gSkin})"/>
     </g>
   `;
 }
@@ -341,6 +368,8 @@ function buildTorso(topStyle, p) {
     `;
   }
   return `
+    <circle cx="45" cy="90" r="7.5" fill="url(#${p.gTop})"/>
+    <circle cx="95" cy="90" r="7.5" fill="url(#${p.gTop})"/>
     <rect x="44" y="79" width="52" height="56" rx="18" fill="url(#${p.gTop})"/>
     ${torsoExtra}
   `;
@@ -466,7 +495,7 @@ function buildHeadGroup(avatar, p, { animated = true, includeHair = true } = {})
 
   return `
     <g${cls}>
-      <rect x="63" y="68" width="14" height="14" rx="5" fill="${p.skin.shadow}"/>
+      <rect x="63" y="68" width="14" height="16" rx="5" fill="${p.skin.shadow}"/>
       <circle cx="44" cy="52" r="6" fill="url(#${p.gSkin})"/>
       <circle cx="96" cy="52" r="6" fill="url(#${p.gSkin})"/>
       ${buildEarrings(avatar.ears)}
@@ -485,15 +514,31 @@ function buildHeadGroup(avatar, p, { animated = true, includeHair = true } = {})
 
 export function renderAvatarRigInner(avatar, idPrefix = "av") {
   const p = buildPalette(avatar, idPrefix);
-  return (
-    p.defs +
-    buildBackHair(avatar.hairStyle, p) +
-    buildLegs(avatar.pantsStyle, p) +
-    buildShoes(avatar.shoeStyle, p) +
-    buildTorso(avatar.topStyle, p) +
-    buildArms(avatar.armPose, avatar.sleeve, p) +
-    buildHeadGroup(avatar, p)
-  );
+  const armPose = avatar.armPose || "relaxed";
+  const backHair = buildBackHair(avatar.hairStyle, p);
+  return `
+    ${p.defs}
+    <g class="rig-root" data-arm-pose="${armPose}">
+      <g class="rig-legs">
+        <g class="rig-leg-l">
+          ${buildLegSide("l", avatar.pantsStyle, p)}
+          ${buildShoeSide("l", avatar.shoeStyle, p)}
+        </g>
+        <g class="rig-leg-r">
+          ${buildLegSide("r", avatar.pantsStyle, p)}
+          ${buildShoeSide("r", avatar.shoeStyle, p)}
+        </g>
+      </g>
+      <g class="rig-upper">
+        ${backHair ? `<g class="rig-head-back">${backHair}</g>` : ""}
+        <g class="rig-torso">
+          ${buildTorso(avatar.topStyle, p)}
+        </g>
+        ${buildArms(armPose, avatar.sleeve, p)}
+        ${buildHeadGroup(avatar, p)}
+      </g>
+    </g>
+  `;
 }
 
 export function renderAvatarSvg(avatar, idPrefix = "av", className = "avatar-svg") {
@@ -503,13 +548,32 @@ export function renderAvatarSvg(avatar, idPrefix = "av", className = "avatar-svg
 export function renderAvatarOptionPreview(baseAvatar, field, value, idPrefix = "opt") {
   const merged = { ...DEFAULT_AVATAR, ...baseAvatar, [field]: value };
 
+  if (field === "danceStyle") {
+    const pedMap = {
+      oat: "pedestal-gentle",
+      terracotta: "pedestal-hype",
+      cobalt: "pedestal-cobalt",
+      obsidian: "pedestal-obsidian",
+    };
+    const pedClass = pedMap[merged.pedestal] || "pedestal-gentle";
+    return `
+      <span class="opt-vibe-stage" aria-hidden="true">
+        <span class="opt-vibe-pedestal ${pedClass}"></span>
+        <span class="opt-vibe-rig dance-${value} vibe-gentle">
+          <svg viewBox="0 0 140 200" class="opt-preview-svg">${renderAvatarRigInner(merged, idPrefix)}</svg>
+        </span>
+      </span>
+    `;
+  }
+
   if (field === "vibe") {
-    const animClass =
+    const danceKey = merged.danceStyle || "groove";
+    const vibeClass =
       value === "cheer"
-        ? "avatar-3d-hype"
+        ? "vibe-cheer"
         : value === "skip"
-        ? "avatar-3d-sulk"
-        : "avatar-3d-gentle";
+        ? "vibe-skip"
+        : "vibe-gentle";
     const pedClass =
       value === "cheer"
         ? "pedestal-hype"
@@ -519,8 +583,8 @@ export function renderAvatarOptionPreview(baseAvatar, field, value, idPrefix = "
     return `
       <span class="opt-vibe-stage" aria-hidden="true">
         <span class="opt-vibe-pedestal ${pedClass}"></span>
-        <span class="opt-vibe-rig ${animClass}">
-          <svg viewBox="10 4 120 184" class="opt-preview-svg">${renderAvatarRigInner(merged, idPrefix)}</svg>
+        <span class="opt-vibe-rig dance-${danceKey} ${vibeClass}">
+          <svg viewBox="0 0 140 200" class="opt-preview-svg">${renderAvatarRigInner(merged, idPrefix)}</svg>
         </span>
       </span>
     `;

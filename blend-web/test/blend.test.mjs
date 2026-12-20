@@ -5,7 +5,7 @@ import path from "node:path";
 
 import { parsePlaylistReference, PlaylistResolveError } from "../lib/resolver.mjs";
 import { addSubmission, createRoom, getRoomPublic, replaceSubmission } from "../lib/store.mjs";
-import { DEFAULT_AVATAR, renderAvatarOptionPreview } from "../public/avatar.js";
+import { DANCE_STYLES, DEFAULT_AVATAR, renderAvatarOptionPreview, renderAvatarRigInner } from "../public/avatar.js";
 import { createServer } from "../server.mjs";
 
 test("parsePlaylistReference parses Spotify URLs and URIs", async () => {
@@ -132,6 +132,7 @@ test("Live party sync API (shared avatars, Cheer/Skip votes, host playback & aut
           skin: "warm",
           topColor: "cobalt",
           prop: "headphones",
+          danceStyle: "disco",
           vibe: "cheer",
         },
       }),
@@ -141,6 +142,7 @@ test("Live party sync API (shared avatars, Cheer/Skip votes, host playback & aut
     assert.equal(guest1.members[0].displayName, "Maya");
     assert.equal(guest1.members[0].avatar.topColor, "cobalt");
     assert.equal(guest1.members[0].avatar.prop, "headphones");
+    assert.equal(guest1.members[0].avatar.danceStyle, "disco");
 
     await fetch(`${baseUrl}/api/blends/${created.code}/live`, {
       method: "POST",
@@ -362,6 +364,7 @@ test("renderAvatarOptionPreview renders distinct visual previews for all avatar 
     armPose: ["relaxed", "wave", "hype", "hips"],
     pantsStyle: ["joggers", "shorts", "cargo", "slim"],
     shoeStyle: ["sneakers", "hightops", "boots", "slides"],
+    danceStyle: DANCE_STYLES.map((d) => d.id),
     vibe: ["gentle", "cheer", "skip"],
     pedestal: ["oat", "terracotta", "cobalt", "obsidian"],
     prop: ["none", "headphones", "shades", "star", "mic"],
@@ -398,4 +401,20 @@ test("renderAvatarOptionPreview renders distinct visual previews for all avatar 
   );
   assert.ok(wavyHtml.includes("#0051D5"), "Hair preview should reflect the active hair color");
   assert.ok(wavyHtml.includes('id="opt-hairStyle-wavy-hair"'), "Preview should scope SVG gradient IDs");
+
+  const rigHtml = renderAvatarRigInner({ ...DEFAULT_AVATAR, hairStyle: "long", armPose: "wave" }, "rig");
+  for (const cls of [
+    "rig-root",
+    "rig-leg-l",
+    "rig-leg-r",
+    "rig-upper",
+    "rig-head-back",
+    "rig-torso",
+    "rig-arm-l",
+    "rig-arm-r",
+    "rig-head",
+  ]) {
+    assert.ok(rigHtml.includes(`class="${cls}"`), `Expected articulated joint group .${cls} in rig`);
+  }
+  assert.ok(rigHtml.includes('data-arm-pose="wave"'), "Expected data-arm-pose on rig-root");
 });

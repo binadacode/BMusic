@@ -1274,33 +1274,394 @@ body {
   color: var(--primary);
 }
 
-/* Keyframes */
-@keyframes gentle-dance-3d {
-  0%, 100% { transform: translate3d(0, 0, 0) rotateY(-8deg) rotateZ(-2deg); }
-  50% { transform: translate3d(0, -5px, 6px) rotateY(8deg) rotateZ(2deg); }
+/* =========================================================
+ * Articulated Body-Part Dance Choreography
+ * ========================================================= */
+.rig-root,
+.rig-legs,
+.rig-leg-l,
+.rig-leg-r,
+.rig-upper,
+.rig-torso,
+.rig-arm-l,
+.rig-arm-r,
+.rig-head,
+.rig-head-back {
+  transform-box: view-box;
+  will-change: transform;
 }
 
-@keyframes hype-dance-3d {
-  0%, 100% { transform: translate3d(0, 0, 0) scale3d(1, 1, 1) rotateY(-14deg) rotateZ(-4deg); }
-  25% { transform: translate3d(0, -12px, 12px) scale3d(1.06, 1.06, 1.06) rotateY(12deg) rotateZ(4deg); }
-  50% { transform: translate3d(0, -3px, 4px) scale3d(0.98, 0.96, 1) rotateY(-10deg) rotateZ(-3deg); }
-  75% { transform: translate3d(0, -13px, 14px) scale3d(1.07, 1.07, 1.07) rotateY(14deg) rotateZ(5deg); }
+.rig-root {
+  transform-origin: 70px 180px;
+  --arm-l-swing-out: 34deg;
+  --arm-l-swing-in: -14deg;
+  --arm-r-swing-out: -34deg;
+  --arm-r-swing-in: 14deg;
+  --arm-l-high: 132deg;
+  --arm-l-low: -16deg;
+  --arm-r-high: -132deg;
+  --arm-r-low: 16deg;
+  --arm-l-mid: 78deg;
+  --arm-r-mid: -78deg;
 }
 
-@keyframes shadow-gentle {
-  0%, 100% { transform: scale(1); opacity: 0.85; }
-  50% { transform: scale(0.84); opacity: 0.55; }
+.rig-root[data-arm-pose="wave"] {
+  --arm-r-swing-out: -24deg;
+  --arm-r-swing-in: 24deg;
+  --arm-r-high: -14deg;
+  --arm-r-low: 118deg;
+  --arm-r-mid: 62deg;
+}
+
+.rig-root[data-arm-pose="hype"] {
+  --arm-l-swing-out: 22deg;
+  --arm-l-swing-in: -24deg;
+  --arm-r-swing-out: -22deg;
+  --arm-r-swing-in: 24deg;
+  --arm-l-high: 14deg;
+  --arm-l-low: -118deg;
+  --arm-r-high: -14deg;
+  --arm-r-low: 118deg;
+  --arm-l-mid: -62deg;
+  --arm-r-mid: 62deg;
+}
+
+.rig-root[data-arm-pose="hips"] {
+  --arm-l-swing-out: 16deg;
+  --arm-l-swing-in: -6deg;
+  --arm-r-swing-out: -16deg;
+  --arm-r-swing-in: 6deg;
+  --arm-l-high: 26deg;
+  --arm-l-low: -8deg;
+  --arm-r-high: -26deg;
+  --arm-r-low: 8deg;
+  --arm-l-mid: 18deg;
+  --arm-r-mid: -18deg;
+}
+
+.rig-upper { transform-origin: 70px 130px; }
+.rig-torso { transform-origin: 70px 128px; }
+.rig-head,
+.rig-head-back { transform-origin: 70px 72px; }
+.rig-arm-l { transform-origin: 43px 90px; }
+.rig-arm-r { transform-origin: 97px 90px; }
+.rig-leg-l { transform-origin: 58px 132px; }
+.rig-leg-r { transform-origin: 82px 132px; }
+
+.vibe-gentle { --dance-mult: 1; }
+.vibe-cheer { --dance-mult: 0.72; }
+.vibe-skip { --dance-mult: 1; }
+
+/* --- 1. Two-Step (Groove) --- */
+@keyframes groove-root {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(-4px, 3px); }
+  50% { transform: translate(0, 0); }
+  75% { transform: translate(4px, 3px); }
+}
+@keyframes groove-upper {
+  0%, 100% { transform: rotate(0deg) translateY(0); }
+  25% { transform: rotate(6deg) translateY(2px); }
+  50% { transform: rotate(0deg) translateY(0); }
+  75% { transform: rotate(-6deg) translateY(2px); }
+}
+@keyframes groove-head {
+  0%, 100% { transform: rotate(0deg) translateY(0); }
+  25% { transform: rotate(-8deg) translateY(3.5px); }
+  50% { transform: rotate(0deg) translateY(-1px); }
+  75% { transform: rotate(8deg) translateY(3.5px); }
+}
+@keyframes groove-arm-l {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(var(--arm-l-swing-out)) translateY(-2px); }
+  50% { transform: rotate(0deg); }
+  75% { transform: rotate(var(--arm-l-swing-in)) translateY(1px); }
+}
+@keyframes groove-arm-r {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(var(--arm-r-swing-in)) translateY(1px); }
+  50% { transform: rotate(0deg); }
+  75% { transform: rotate(var(--arm-r-swing-out)) translateY(-2px); }
+}
+@keyframes groove-leg-l {
+  0%, 50%, 100% { transform: rotate(0deg) translateY(0); }
+  25% { transform: rotate(15deg) translateY(-5px); }
+}
+@keyframes groove-leg-r {
+  0%, 50%, 100% { transform: rotate(0deg) translateY(0); }
+  75% { transform: rotate(-15deg) translateY(-5px); }
+}
+
+.dance-groove .rig-root { animation: groove-root calc(1.1s * var(--dance-mult, 1)) ease-in-out infinite; }
+.dance-groove .rig-upper { animation: groove-upper calc(1.1s * var(--dance-mult, 1)) ease-in-out infinite; }
+.dance-groove .rig-head,
+.dance-groove .rig-head-back { animation: groove-head calc(1.1s * var(--dance-mult, 1)) ease-in-out infinite; }
+.dance-groove .rig-arm-l { animation: groove-arm-l calc(1.1s * var(--dance-mult, 1)) ease-in-out infinite; }
+.dance-groove .rig-arm-r { animation: groove-arm-r calc(1.1s * var(--dance-mult, 1)) ease-in-out infinite; }
+.dance-groove .rig-leg-l { animation: groove-leg-l calc(1.1s * var(--dance-mult, 1)) ease-in-out infinite; }
+.dance-groove .rig-leg-r { animation: groove-leg-r calc(1.1s * var(--dance-mult, 1)) ease-in-out infinite; }
+
+/* --- 2. Disco (Saturday Night Point) --- */
+@keyframes disco-root {
+  0%, 50%, 100% { transform: translate(0, 3px); }
+  22%, 34% { transform: translate(-5px, 0); }
+  72%, 84% { transform: translate(5px, 0); }
+}
+@keyframes disco-upper {
+  0%, 50%, 100% { transform: rotate(0deg) translateY(2px); }
+  22%, 34% { transform: rotate(-9deg) translateY(-1px); }
+  72%, 84% { transform: rotate(9deg) translateY(-1px); }
+}
+@keyframes disco-head {
+  0%, 50%, 100% { transform: rotate(0deg) translateY(2px); }
+  22%, 34% { transform: rotate(11deg) translateY(-1px); }
+  72%, 84% { transform: rotate(-11deg) translateY(-1px); }
+}
+@keyframes disco-arm-r {
+  0%, 50%, 100% { transform: rotate(0deg); }
+  20%, 36% { transform: rotate(var(--arm-r-high)) translateY(-3px); }
+  70%, 86% { transform: rotate(var(--arm-r-low)) translateY(2px); }
+}
+@keyframes disco-arm-l {
+  0%, 50%, 100% { transform: rotate(0deg); }
+  20%, 36% { transform: rotate(var(--arm-l-low)) translateY(2px); }
+  70%, 86% { transform: rotate(var(--arm-l-high)) translateY(-3px); }
+}
+@keyframes disco-leg-l {
+  0%, 50%, 100% { transform: rotate(0deg) translateY(0); }
+  22%, 34% { transform: rotate(17deg) translateY(-5px); }
+}
+@keyframes disco-leg-r {
+  0%, 50%, 100% { transform: rotate(0deg) translateY(0); }
+  72%, 84% { transform: rotate(-17deg) translateY(-5px); }
+}
+
+.dance-disco .rig-root { animation: disco-root calc(1.3s * var(--dance-mult, 1)) ease-in-out infinite; }
+.dance-disco .rig-upper { animation: disco-upper calc(1.3s * var(--dance-mult, 1)) ease-in-out infinite; }
+.dance-disco .rig-head,
+.dance-disco .rig-head-back { animation: disco-head calc(1.3s * var(--dance-mult, 1)) ease-in-out infinite; }
+.dance-disco .rig-arm-l { animation: disco-arm-l calc(1.3s * var(--dance-mult, 1)) ease-in-out infinite; }
+.dance-disco .rig-arm-r { animation: disco-arm-r calc(1.3s * var(--dance-mult, 1)) ease-in-out infinite; }
+.dance-disco .rig-leg-l { animation: disco-leg-l calc(1.3s * var(--dance-mult, 1)) ease-in-out infinite; }
+.dance-disco .rig-leg-r { animation: disco-leg-r calc(1.3s * var(--dance-mult, 1)) ease-in-out infinite; }
+
+/* --- 3. Shuffle (Running Man Footwork) --- */
+@keyframes shuffle-root {
+  0%, 50%, 100% { transform: translateY(3px); }
+  25%, 75% { transform: translateY(-2px); }
+}
+@keyframes shuffle-upper {
+  0%, 100% { transform: rotate(-5deg) translateY(1px); }
+  50% { transform: rotate(5deg) translateY(1px); }
+}
+@keyframes shuffle-head {
+  0%, 100% { transform: rotate(5deg) translateY(2.5px); }
+  25% { transform: rotate(0deg) translateY(-1px); }
+  50% { transform: rotate(-5deg) translateY(2.5px); }
+  75% { transform: rotate(0deg) translateY(-1px); }
+}
+@keyframes shuffle-leg-l {
+  0%, 100% { transform: rotate(22deg) translateY(-8px); }
+  50% { transform: rotate(-14deg) translateY(1px); }
+}
+@keyframes shuffle-leg-r {
+  0%, 100% { transform: rotate(-14deg) translateY(1px); }
+  50% { transform: rotate(-22deg) translateY(-8px); }
+}
+@keyframes shuffle-arm-l {
+  0%, 100% { transform: rotate(var(--arm-l-swing-in)); }
+  50% { transform: rotate(var(--arm-l-swing-out)) translateY(-2px); }
+}
+@keyframes shuffle-arm-r {
+  0%, 100% { transform: rotate(var(--arm-r-swing-out)) translateY(-2px); }
+  50% { transform: rotate(var(--arm-r-swing-in)); }
+}
+
+.dance-shuffle .rig-root { animation: shuffle-root calc(0.68s * var(--dance-mult, 1)) ease-in-out infinite; }
+.dance-shuffle .rig-upper { animation: shuffle-upper calc(0.68s * var(--dance-mult, 1)) ease-in-out infinite; }
+.dance-shuffle .rig-head,
+.dance-shuffle .rig-head-back { animation: shuffle-head calc(0.68s * var(--dance-mult, 1)) ease-in-out infinite; }
+.dance-shuffle .rig-arm-l { animation: shuffle-arm-l calc(0.68s * var(--dance-mult, 1)) ease-in-out infinite; }
+.dance-shuffle .rig-arm-r { animation: shuffle-arm-r calc(0.68s * var(--dance-mult, 1)) ease-in-out infinite; }
+.dance-shuffle .rig-leg-l { animation: shuffle-leg-l calc(0.68s * var(--dance-mult, 1)) ease-in-out infinite; }
+.dance-shuffle .rig-leg-r { animation: shuffle-leg-r calc(0.68s * var(--dance-mult, 1)) ease-in-out infinite; }
+
+/* --- 4. Robot (Mechanical Pop-and-Lock) --- */
+@keyframes robot-root {
+  0%, 20%, 100% { transform: translate(0, 0); }
+  25%, 45% { transform: translate(-4px, 0); }
+  50%, 70% { transform: translate(0, 0); }
+  75%, 95% { transform: translate(4px, 0); }
+}
+@keyframes robot-upper {
+  0%, 20%, 100% { transform: rotate(0deg); }
+  25%, 45% { transform: rotate(-6deg); }
+  50%, 70% { transform: rotate(0deg); }
+  75%, 95% { transform: rotate(6deg); }
+}
+@keyframes robot-head {
+  0%, 20%, 100% { transform: rotate(0deg) translateY(0); }
+  25%, 45% { transform: rotate(-16deg) translateY(0); }
+  50%, 70% { transform: rotate(0deg) translateY(4px); }
+  75%, 95% { transform: rotate(16deg) translateY(0); }
+}
+@keyframes robot-arm-l {
+  0%, 20%, 100% { transform: rotate(var(--arm-l-mid)); }
+  25%, 45% { transform: rotate(var(--arm-l-high)); }
+  50%, 70% { transform: rotate(var(--arm-l-mid)); }
+  75%, 95% { transform: rotate(0deg); }
+}
+@keyframes robot-arm-r {
+  0%, 20%, 100% { transform: rotate(0deg); }
+  25%, 45% { transform: rotate(var(--arm-r-mid)); }
+  50%, 70% { transform: rotate(var(--arm-r-high)); }
+  75%, 95% { transform: rotate(var(--arm-r-mid)); }
+}
+@keyframes robot-leg-l {
+  0%, 20%, 50%, 100% { transform: translateY(0); }
+  25%, 45% { transform: translateY(-6px) rotate(6deg); }
+}
+@keyframes robot-leg-r {
+  0%, 70%, 100% { transform: translateY(0); }
+  75%, 95% { transform: translateY(-6px) rotate(-6deg); }
+}
+
+.dance-robot .rig-root { animation: robot-root calc(1.6s * var(--dance-mult, 1)) cubic-bezier(0.2, 0.95, 0.25, 1) infinite; }
+.dance-robot .rig-upper { animation: robot-upper calc(1.6s * var(--dance-mult, 1)) cubic-bezier(0.2, 0.95, 0.25, 1) infinite; }
+.dance-robot .rig-head,
+.dance-robot .rig-head-back { animation: robot-head calc(1.6s * var(--dance-mult, 1)) cubic-bezier(0.2, 0.95, 0.25, 1) infinite; }
+.dance-robot .rig-arm-l { animation: robot-arm-l calc(1.6s * var(--dance-mult, 1)) cubic-bezier(0.2, 0.95, 0.25, 1) infinite; }
+.dance-robot .rig-arm-r { animation: robot-arm-r calc(1.6s * var(--dance-mult, 1)) cubic-bezier(0.2, 0.95, 0.25, 1) infinite; }
+.dance-robot .rig-leg-l { animation: robot-leg-l calc(1.6s * var(--dance-mult, 1)) cubic-bezier(0.2, 0.95, 0.25, 1) infinite; }
+.dance-robot .rig-leg-r { animation: robot-leg-r calc(1.6s * var(--dance-mult, 1)) cubic-bezier(0.2, 0.95, 0.25, 1) infinite; }
+
+/* --- 5. Party Jump (Hype Double-Pump) --- */
+@keyframes hype-root {
+  0%, 100% { transform: translateY(4px) scaleY(0.95); }
+  38% { transform: translateY(-8px) scaleY(1.03); }
+  62% { transform: translateY(3px) scaleY(0.96); }
+  85% { transform: translateY(-6px) scaleY(1.02); }
+}
+@keyframes hype-upper {
+  0%, 100% { transform: rotate(-4deg) translateY(2px); }
+  38% { transform: rotate(5deg) translateY(-2px); }
+  62% { transform: rotate(4deg) translateY(2px); }
+  85% { transform: rotate(-5deg) translateY(-2px); }
+}
+@keyframes hype-head {
+  0%, 100% { transform: rotate(-6deg) translateY(3px); }
+  38% { transform: rotate(7deg) translateY(-3px); }
+  62% { transform: rotate(6deg) translateY(3px); }
+  85% { transform: rotate(-7deg) translateY(-3px); }
+}
+@keyframes hype-arm-l {
+  0%, 100% { transform: rotate(var(--arm-l-mid)) translateY(2px); }
+  38%, 85% { transform: rotate(var(--arm-l-high)) translateY(-3px); }
+  62% { transform: rotate(var(--arm-l-mid)) translateY(2px); }
+}
+@keyframes hype-arm-r {
+  0%, 100% { transform: rotate(var(--arm-r-mid)) translateY(2px); }
+  38%, 85% { transform: rotate(var(--arm-r-high)) translateY(-3px); }
+  62% { transform: rotate(var(--arm-r-mid)) translateY(2px); }
+}
+@keyframes hype-leg-l {
+  0%, 62%, 100% { transform: rotate(6deg) translateY(0); }
+  38%, 85% { transform: rotate(16deg) translateY(-4px); }
+}
+@keyframes hype-leg-r {
+  0%, 62%, 100% { transform: rotate(-6deg) translateY(0); }
+  38%, 85% { transform: rotate(-16deg) translateY(-4px); }
+}
+
+.dance-hype .rig-root { animation: hype-root calc(0.84s * var(--dance-mult, 1)) ease-in-out infinite; }
+.dance-hype .rig-upper { animation: hype-upper calc(0.84s * var(--dance-mult, 1)) ease-in-out infinite; }
+.dance-hype .rig-head,
+.dance-hype .rig-head-back { animation: hype-head calc(0.84s * var(--dance-mult, 1)) ease-in-out infinite; }
+.dance-hype .rig-arm-l { animation: hype-arm-l calc(0.84s * var(--dance-mult, 1)) ease-in-out infinite; }
+.dance-hype .rig-arm-r { animation: hype-arm-r calc(0.84s * var(--dance-mult, 1)) ease-in-out infinite; }
+.dance-hype .rig-leg-l { animation: hype-leg-l calc(0.84s * var(--dance-mult, 1)) ease-in-out infinite; }
+.dance-hype .rig-leg-r { animation: hype-leg-r calc(0.84s * var(--dance-mult, 1)) ease-in-out infinite; }
+
+/* --- 6. Headbang (Rock Stomp) --- */
+@keyframes headbang-root {
+  0%, 100% { transform: translateY(0); }
+  45% { transform: translateY(4px); }
+}
+@keyframes headbang-upper {
+  0%, 100% { transform: rotate(-5deg) translateY(-2px); }
+  45% { transform: rotate(7deg) translateY(5px); }
+}
+@keyframes headbang-head {
+  0%, 100% { transform: rotate(-14deg) translateY(-3px); }
+  45% { transform: rotate(18deg) translateY(8px); }
+}
+@keyframes headbang-arm-l {
+  0%, 100% { transform: rotate(var(--arm-l-swing-in)) translateY(-2px); }
+  45% { transform: rotate(var(--arm-l-swing-out)) translateY(3px); }
+}
+@keyframes headbang-arm-r {
+  0%, 100% { transform: rotate(var(--arm-r-swing-in)) translateY(-2px); }
+  45% { transform: rotate(var(--arm-r-swing-out)) translateY(3px); }
+}
+@keyframes headbang-leg-l {
+  0%, 100% { transform: rotate(6deg); }
+  45% { transform: rotate(9deg); }
+}
+@keyframes headbang-leg-r {
+  0%, 100% { transform: rotate(-12deg) translateY(-7px); }
+  42%, 62% { transform: rotate(-6deg) translateY(0); }
+}
+
+.dance-headbang .rig-root { animation: headbang-root calc(0.72s * var(--dance-mult, 1)) cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+.dance-headbang .rig-upper { animation: headbang-upper calc(0.72s * var(--dance-mult, 1)) cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+.dance-headbang .rig-head,
+.dance-headbang .rig-head-back { animation: headbang-head calc(0.72s * var(--dance-mult, 1)) cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+.dance-headbang .rig-arm-l { animation: headbang-arm-l calc(0.72s * var(--dance-mult, 1)) cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+.dance-headbang .rig-arm-r { animation: headbang-arm-r calc(0.72s * var(--dance-mult, 1)) cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+.dance-headbang .rig-leg-l { animation: headbang-leg-l calc(0.72s * var(--dance-mult, 1)) cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+.dance-headbang .rig-leg-r { animation: headbang-leg-r calc(0.72s * var(--dance-mult, 1)) cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+
+/* --- Articulated Sulk Vibe (Skip) --- */
+@keyframes sulk-upper {
+  0%, 100% { transform: rotate(-3deg) translateY(3px); }
+  50% { transform: rotate(-5deg) translateY(5.5px); }
+}
+@keyframes sulk-head {
+  0%, 100% { transform: rotate(-8deg) translateY(5px); }
+  50% { transform: rotate(6deg) translateY(6.5px); }
+}
+@keyframes sulk-arm-l {
+  0%, 100% { transform: rotate(-4deg) translateY(3px); }
+  50% { transform: rotate(-8deg) translateY(5px); }
+}
+@keyframes sulk-arm-r {
+  0%, 100% { transform: rotate(4deg) translateY(3px); }
+  50% { transform: rotate(8deg) translateY(5px); }
+}
+@keyframes sulk-foot-tap {
+  0%, 70%, 100% { transform: rotate(0deg) translateY(0); }
+  80%, 90% { transform: rotate(-6deg) translateY(-3px); }
+}
+
+.vibe-skip .rig-root { animation: none; transform: translateY(3px); opacity: 0.88; }
+.vibe-skip .rig-upper { animation: sulk-upper 2.4s ease-in-out infinite; }
+.vibe-skip .rig-head,
+.vibe-skip .rig-head-back { animation: sulk-head 2.4s ease-in-out infinite; }
+.vibe-skip .rig-arm-l { animation: sulk-arm-l 2.4s ease-in-out infinite; }
+.vibe-skip .rig-arm-r { animation: sulk-arm-r 2.4s ease-in-out infinite; }
+.vibe-skip .rig-leg-l { animation: none; }
+.vibe-skip .rig-leg-r { animation: sulk-foot-tap 1.5s ease-in-out infinite; }
+
+/* Ground Shadow Sync */
+@keyframes shadow-grounded {
+  0%, 100% { transform: scaleX(1); opacity: 0.85; }
+  50% { transform: scaleX(0.92); opacity: 0.72; }
 }
 
 @keyframes shadow-hype {
-  0%, 100% { transform: scale(1); opacity: 0.9; }
-  25%, 75% { transform: scale(0.65); opacity: 0.35; }
-  50% { transform: scale(0.92); opacity: 0.75; }
-}
-
-@keyframes head-bob {
-  0%, 100% { transform: rotate(0deg) translateY(0); }
-  50% { transform: rotate(2.5deg) translateY(1.5px); }
+  0%, 100% { transform: scale(1.04, 1); opacity: 0.9; }
+  38%, 85% { transform: scale(0.76, 0.85); opacity: 0.45; }
+  62% { transform: scale(1.02, 1); opacity: 0.85; }
 }
 
 @keyframes prop-float {
@@ -1308,14 +1669,24 @@ body {
   50% { transform: translateY(-4px); }
 }
 
-.avatar-3d-gentle { animation: gentle-dance-3d 1.7s ease-in-out infinite; transform-style: preserve-3d; }
-.avatar-3d-hype { animation: hype-dance-3d 0.65s ease-in-out infinite; transform-style: preserve-3d; }
-.avatar-3d-sulk { transform: translate3d(0, 4px, -6px) rotateY(-20deg) rotateZ(-5deg) scale(0.92); opacity: 0.82; }
-.shadow-3d-gentle { animation: shadow-gentle 1.7s ease-in-out infinite; }
-.shadow-3d-hype { animation: shadow-hype 0.65s ease-in-out infinite; }
-.shadow-3d-sulk { transform: scale(0.9); opacity: 0.65; }
-.rig-head { transform-origin: 70px 66px; animation: head-bob 1.7s ease-in-out infinite; }
+.shadow-3d-gentle { animation: shadow-grounded 1.1s ease-in-out infinite; }
+.shadow-3d-hype { animation: shadow-hype 0.84s ease-in-out infinite; }
+.shadow-3d-sulk { transform: scale(0.96); opacity: 0.7; }
 .prop-float { animation: prop-float 2s ease-in-out infinite; }
+
+.pill-cycle-btn {
+  cursor: pointer;
+  font-family: var(--font-body);
+  transition: border-color 120ms ease-out, background 120ms ease-out, transform 120ms ease-out;
+}
+
+.pill-cycle-btn:hover {
+  border-color: var(--on-surface);
+}
+
+.pill-cycle-btn:active {
+  transform: scale(0.96);
+}
 
 /* Now Playing Card (Live Room) */
 .np-top {
@@ -1384,7 +1755,7 @@ body {
   display: block;
 }
 
-.picker-avatar-circle .rig-head {
+.picker-avatar-circle [class^="rig-"] {
   animation: none !important;
 }
 
@@ -1758,8 +2129,9 @@ body {
   height: 74px;
 }
 
+.preview-choice-btn.choice-field-danceStyle,
 .preview-choice-btn.choice-field-vibe {
-  height: 82px;
+  height: 86px;
 }
 
 .preview-choice-btn.choice-field-eyes,
@@ -1787,7 +2159,7 @@ body {
   filter: drop-shadow(0 2px 4px rgba(28, 28, 25, 0.24));
 }
 
-.preview-choice-btn .rig-head {
+.preview-choice-btn:not(.choice-field-danceStyle):not(.choice-field-vibe) [class^="rig-"] {
   animation: none !important;
 }
 
@@ -1824,24 +2196,22 @@ body {
   box-shadow: 0 2px 0 #C8C2B8;
 }
 
+.opt-vibe-pedestal.pedestal-cobalt {
+  box-shadow: 0 4px 0 #0051D5;
+}
+
+.opt-vibe-pedestal.pedestal-obsidian {
+  box-shadow: 0 4px 0 #1C1C19;
+}
+
 .opt-vibe-rig {
   position: relative;
   z-index: 2;
-  width: 44px;
-  height: 62px;
+  width: 56px;
+  height: 76px;
   display: flex;
   align-items: flex-end;
   justify-content: center;
-}
-
-@keyframes hype-dance-mini {
-  0%, 100% { transform: translate3d(0, 0, 0) scale(1) rotateY(-12deg) rotateZ(-3deg); }
-  25%, 75% { transform: translate3d(0, -6px, 6px) scale(1.04) rotateY(12deg) rotateZ(4deg); }
-  50% { transform: translate3d(0, -1px, 2px) scale(0.98) rotateY(-8deg) rotateZ(-2deg); }
-}
-
-.opt-vibe-rig.avatar-3d-hype {
-  animation: hype-dance-mini 0.65s ease-in-out infinite;
 }
 
 .opt-pedestal-stage {
@@ -1968,11 +2338,9 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .avatar-3d-gentle,
-  .avatar-3d-hype,
+  [class^="rig-"],
   .shadow-3d-gentle,
   .shadow-3d-hype,
-  .rig-head,
   .prop-float,
   .spinner {
     animation: none !important;

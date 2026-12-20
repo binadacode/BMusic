@@ -459,6 +459,7 @@ const AVATAR_ENUMS = {
   pantsColor: new Set(["charcoal", "denim", "taupe", "olive", "clay"]),
   shoeStyle: new Set(["sneakers", "hightops", "boots", "slides"]),
   shoeColor: new Set(["white", "black", "red", "cobalt", "gold"]),
+  danceStyle: new Set(["groove", "disco", "shuffle", "robot", "hype", "headbang"]),
   vibe: new Set(["gentle", "cheer", "skip"]),
   pedestal: new Set(["oat", "terracotta", "cobalt", "obsidian"]),
   prop: new Set(["none", "headphones", "shades", "star", "mic"]),
