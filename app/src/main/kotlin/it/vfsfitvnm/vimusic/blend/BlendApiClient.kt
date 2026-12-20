@@ -45,7 +45,8 @@ data class BlendUpNextTrackDto(
     val title: String,
     val artists: String,
     val thumbnailUrl: String?,
-    val durationMs: Long
+    val durationMs: Long,
+    val pickers: List<String> = emptyList()
 )
 
 data class BlendNowPlayingPayload(
@@ -57,6 +58,8 @@ data class BlendNowPlayingPayload(
     val positionMs: Long,
     val isPlaying: Boolean,
     val source: String = "youtube",
+    val pickerName: String? = null,
+    val pickers: List<String> = emptyList(),
     val upNext: List<BlendUpNextTrackDto> = emptyList()
 )
 
@@ -251,6 +254,16 @@ object BlendApiClient {
                         put("positionMs", nowPlaying.positionMs.coerceAtLeast(0L))
                         put("isPlaying", nowPlaying.isPlaying)
                         put("source", nowPlaying.source)
+                        val resolvedPickerName = nowPlaying.pickerName?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: nowPlaying.pickers.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+                        if (resolvedPickerName != null) {
+                            put("pickerName", resolvedPickerName)
+                        }
+                        if (nowPlaying.pickers.isNotEmpty()) {
+                            val pickersArr = JSONArray()
+                            for (p in nowPlaying.pickers.take(8)) pickersArr.put(p)
+                            put("pickers", pickersArr)
+                        }
                         val upNextArr = JSONArray()
                         for (item in nowPlaying.upNext.take(8)) {
                             upNextArr.put(
@@ -262,6 +275,11 @@ object BlendApiClient {
                                         put("thumbnailUrl", item.thumbnailUrl)
                                     }
                                     put("durationMs", item.durationMs.coerceAtLeast(0L))
+                                    if (item.pickers.isNotEmpty()) {
+                                        val itemPickersArr = JSONArray()
+                                        for (p in item.pickers.take(8)) itemPickersArr.put(p)
+                                        put("pickers", itemPickersArr)
+                                    }
                                 }
                             )
                         }

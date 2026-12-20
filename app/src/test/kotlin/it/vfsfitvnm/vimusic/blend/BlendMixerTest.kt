@@ -14,6 +14,7 @@ class BlendMixerTest {
         val host = ContributorBucket(
             contributorId = "host",
             displayName = "You (Liked)",
+            personName = "Alex",
             tracks = listOf(
                 BlendCandidateTrack("yt1", "Blinding Lights", "The Weeknd"),
                 BlendCandidateTrack("yt2", "Host Song A", "Artist A"),
@@ -49,6 +50,11 @@ class BlendMixerTest {
         // Deduplicated total: yt1, yt4, yt2, yt3, yt5, yt6 = 6 unique tracks
         assertEquals(6, result.songIds.size)
         assertEquals(6, result.songIds.distinct().size)
+        // Per-song pickers preserve all owners (multi-owner for shared tracks, single for unique)
+        assertEquals(listOf("Alex", "Maya", "Liam"), result.songPickers["yt1"])
+        assertEquals(listOf("Maya", "Liam"), result.songPickers["yt4"])
+        assertEquals(listOf("Alex"), result.songPickers["yt2"])
+        assertEquals(listOf("Liam"), result.songPickers["yt6"])
     }
 
     @Test

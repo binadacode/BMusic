@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 import { parsePlaylistReference, PlaylistResolveError } from "../lib/resolver.mjs";
+import { addSubmission, createRoom, getRoomPublic, replaceSubmission } from "../lib/store.mjs";
 import { createServer } from "../server.mjs";
 
 test("parsePlaylistReference parses Spotify URLs and URIs", async () => {
@@ -179,14 +180,26 @@ test("Live party sync API (shared avatars, Cheer/Skip votes, host playback & aut
           positionMs: 30000,
           isPlaying: true,
           source: "youtube",
-          upNext: [{ trackId: "vid_2", title: "Electric Feel", artists: "MGMT", durationMs: 229000 }],
+          pickerName: "Alex",
+          pickers: ["Alex", "Maya"],
+          upNext: [
+            {
+              trackId: "vid_2",
+              title: "Electric Feel",
+              artists: "MGMT",
+              durationMs: 229000,
+              pickers: ["Maya", "Sam"],
+            },
+          ],
         },
       }),
     }).then((r) => r.json());
 
     assert.equal(livePlaying.isHostLive, true);
     assert.equal(livePlaying.nowPlaying.trackId, "vid_1");
+    assert.deepEqual(livePlaying.nowPlaying.pickers, ["Alex", "Maya"]);
     assert.equal(livePlaying.nowPlaying.upNext.length, 1);
+    assert.deepEqual(livePlaying.nowPlaying.upNext[0].pickers, ["Maya", "Sam"]);
     assert.equal(livePlaying.votes.skipThreshold, 2); // 2 online guests -> majority = 2
 
     // 4. Guest 1 cheers, Guest 2 votes skip -> no skip yet
@@ -255,6 +268,83 @@ test("Live party sync API (shared avatars, Cheer/Skip votes, host playback & aut
     assert.equal(afterAdvance.votes.cheerCount, 0);
   } finally {
     server.close();
+    await fs.rm(path.resolve(process.cwd(), ".data"), { recursive: true, force: true }).catch(() => {});
+  }
+});
+
+test("1 playlist max per guest with Change Playlist replacement", async () => {
+  try {
+    const room = await createRoom({ name: "Single Playlist Room", hostName: "Alex" });
+
+    const first = await addSubmission(room.code, {
+      contributorName: "Maya",
+      clientId: "guest_maya_01",
+      playlist: {
+        source: "spotify",
+        playlistId: "pl_sp_1",
+        playlistUrl: "https://open.spotify.com/playlist/pl_sp_1",
+        title: "Maya Gym Mix",
+        trackCount: 12,
+        tracks: [],
+      },
+    });
+    assert.ok(first.submission?.id);
+    assert.ok(first.editToken);
+
+    // Second submission from same guest must be rejected
+    const second = await addSubmission(room.code, {
+      contributorName: "Maya",
+      clientId: "guest_maya_01",
+      playlist: {
+        source: "youtube",
+        playlistId: "PL_yt_2",
+        playlistUrl: "https://music.youtube.com/playlist?list=PL_yt_2",
+        title: "Maya Chill Mix",
+        trackCount: 0,
+        tracks: [],
+      },
+    });
+    assert.equal(second.error, "already_submitted");
+    assert.equal(second.existingSubmissionId, first.submission.id);
+
+    // Unauthorized guest cannot replace Maya's playlist
+    const forbidden = await replaceSubmission(room.code, first.submission.id, {
+      contributorName: "Intruder",
+      clientId: "guest_other_99",
+      editToken: "wrong-token",
+      playlist: {
+        source: "youtube",
+        playlistId: "PL_yt_2",
+        playlistUrl: "https://music.youtube.com/playlist?list=PL_yt_2",
+        title: "Hijacked",
+        trackCount: 0,
+        tracks: [],
+      },
+    });
+    assert.equal(forbidden.error, "forbidden");
+
+    // Maya can replace her Spotify playlist with a YouTube Music playlist
+    const replaced = await replaceSubmission(room.code, first.submission.id, {
+      contributorName: "Maya",
+      clientId: "guest_maya_01",
+      editToken: first.editToken,
+      playlist: {
+        source: "youtube",
+        playlistId: "PL_yt_2",
+        playlistUrl: "https://music.youtube.com/playlist?list=PL_yt_2",
+        title: "Maya Chill Mix",
+        trackCount: 0,
+        tracks: [],
+      },
+    });
+    assert.equal(replaced.submission.id, first.submission.id);
+    assert.equal(replaced.submission.source, "youtube");
+    assert.equal(replaced.submission.title, "Maya Chill Mix");
+
+    const pub = await getRoomPublic(room.code, { clientId: "guest_maya_01" });
+    assert.equal(pub.submissions.length, 1);
+    assert.equal(pub.mySubmissionId, first.submission.id);
+  } finally {
     await fs.rm(path.resolve(process.cwd(), ".data"), { recursive: true, force: true }).catch(() => {});
   }
 });

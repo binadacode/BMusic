@@ -82,7 +82,8 @@ object BlendSyncManager {
                                 title = it.title,
                                 artistsText = it.artistsText
                             )
-                        }
+                        },
+                        personName = remote.hostName.trim().ifEmpty { "Host" }
                     )
                 )
             }
@@ -174,7 +175,8 @@ object BlendSyncManager {
                         ContributorBucket(
                             contributorId = "friend:$contributorKey",
                             displayName = contributorName,
-                            tracks = contributorTracks
+                            tracks = contributorTracks,
+                            personName = contributorName.trim().ifEmpty { "Friend" }
                         )
                     )
                 }
@@ -209,6 +211,8 @@ object BlendSyncManager {
                     )
                 )
             }
+
+            BlendPickerStore.save(playlistId, mix.songPickers)
 
             BlendSyncSummary(
                 totalSongs = mix.songIds.size,

@@ -6,11 +6,12 @@ import {
   SHOE_COLORS,
   SKIN_TONES,
   TOP_COLORS,
+  createDeterministicAvatar,
   createRandomAvatar,
   loadSavedAvatar,
   renderAvatarRigInner,
   saveAvatarConfig,
-} from "./avatar.js?v=live3";
+} from "./avatar.js?v=live4";
 
 const STORAGE_THEME = "vimusic_blend_theme_v2";
 const STORAGE_NAME = "vimusic_blend_contributor_name";
@@ -28,6 +29,8 @@ const ICON_MOON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 const ICON_RADIO_ON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5" fill="currentColor" stroke="none"/></svg>`;
 const ICON_RADIO_OFF = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg>`;
 const ICON_TRASH = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
+const ICON_PLUS = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
+const ICON_SWAP = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`;
 
 let toastTimer = null;
 function showToast(message) {
@@ -105,6 +108,14 @@ function saveEditToken(submissionId, token) {
   localStorage.setItem(STORAGE_TOKENS, JSON.stringify(tokens));
 }
 
+function removeEditToken(submissionId) {
+  const tokens = getEditTokens();
+  if (tokens[submissionId]) {
+    delete tokens[submissionId];
+    localStorage.setItem(STORAGE_TOKENS, JSON.stringify(tokens));
+  }
+}
+
 function getSavedName() {
   return localStorage.getItem(STORAGE_NAME) || "";
 }
@@ -139,7 +150,10 @@ async function apiRequest(path, options = {}) {
   });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
-    throw new Error(data.error || `Request failed (${resp.status})`);
+    const err = new Error(data.error || `Request failed (${resp.status})`);
+    err.status = resp.status;
+    err.data = data;
+    throw err;
   }
   return data;
 }
@@ -260,6 +274,7 @@ async function initRoom(code) {
   const connectRoomSubtitle = document.getElementById("connect-room-subtitle");
   const connectGuestAvatars = document.getElementById("connect-guest-avatars");
   const connectLockedBanner = document.getElementById("connect-locked-banner");
+  const connectReplacingBanner = document.getElementById("connect-replacing-banner");
   const connectServiceList = document.getElementById("connect-service-list");
   const connectContinueBtn = document.getElementById("connect-continue-btn");
   const connectOpenLiveBtn = document.getElementById("connect-open-live-btn");
@@ -284,6 +299,8 @@ async function initRoom(code) {
   // Add Playlist form configs (Spotify + YouTube Music)
   const paths = {
     spotify: {
+      heading: document.getElementById("sp-heading"),
+      replacingBanner: document.getElementById("sp-replacing-banner"),
       form: document.getElementById("sp-form"),
       nameInput: document.getElementById("sp-name"),
       urlInput: document.getElementById("sp-url"),
@@ -296,6 +313,8 @@ async function initRoom(code) {
       lastPreviewedUrl: "",
     },
     youtube: {
+      heading: document.getElementById("yt-heading"),
+      replacingBanner: document.getElementById("yt-replacing-banner"),
       form: document.getElementById("yt-form"),
       nameInput: document.getElementById("yt-name"),
       urlInput: document.getElementById("yt-url"),
@@ -313,7 +332,7 @@ async function initRoom(code) {
   const liveRoomTitle = document.getElementById("live-room-title");
   const liveRoomSubtitle = document.getElementById("live-room-subtitle");
   const openAvatarBtn = document.getElementById("open-avatar-btn");
-  const npPickerInitial = document.getElementById("np-picker-initial");
+  const npPickerAvatars = document.getElementById("np-picker-avatars");
   const npPickerLabel = document.getElementById("np-picker-label");
   const npSourcePill = document.getElementById("np-source-pill");
   const npArt = document.getElementById("np-art");
@@ -332,6 +351,8 @@ async function initRoom(code) {
   const upNextList = document.getElementById("up-next-list");
   const playlistsList = document.getElementById("playlists-list");
   const liveAddPlaylistBtn = document.getElementById("live-add-playlist-btn");
+  const liveAddPlaylistIcon = document.getElementById("live-add-playlist-icon");
+  const liveAddPlaylistLabel = document.getElementById("live-add-playlist-label");
 
   // Customize Avatar elements
   const avatarRandomizeBtn = document.getElementById("avatar-randomize-btn");
@@ -454,6 +475,63 @@ async function initRoom(code) {
 
   roomCodePill.addEventListener("click", shareRoomLink);
 
+  function getMySubmission(room = currentRoom) {
+    if (!room || !Array.isArray(room.submissions)) return null;
+    if (room.mySubmissionId) {
+      const byClient = room.submissions.find((s) => s.id === room.mySubmissionId);
+      if (byClient) return byClient;
+    }
+    const tokens = getEditTokens();
+    for (let i = room.submissions.length - 1; i >= 0; i--) {
+      const sub = room.submissions[i];
+      if (tokens[sub.id]) return sub;
+    }
+    return null;
+  }
+
+  function updatePlaylistActionUi() {
+    if (!currentRoom) return;
+    const mySub = getMySubmission(currentRoom);
+    const hasSub = Boolean(mySub);
+
+    // Live Room primary CTA: Add Playlist vs Change Playlist
+    liveAddPlaylistIcon.innerHTML = hasSub ? ICON_SWAP : ICON_PLUS;
+    liveAddPlaylistLabel.textContent = hasSub ? "Change Playlist" : "Add Playlist";
+    liveAddPlaylistBtn.disabled = Boolean(currentRoom.locked);
+
+    // Connect screen banner & Continue CTA
+    if (hasSub) {
+      const srcLabel = mySub.source === "spotify" ? "Spotify" : "YouTube Music";
+      connectReplacingBanner.textContent = `Your current playlist: "${mySub.title}" (${srcLabel}). Pick a service below to change it.`;
+      connectReplacingBanner.classList.remove("hidden");
+      connectContinueBtn.textContent =
+        selectedService === "spotify" ? "Change with Spotify" : "Change with YouTube Music";
+    } else {
+      connectReplacingBanner.classList.add("hidden");
+      connectContinueBtn.textContent =
+        selectedService === "spotify" ? "Continue with Spotify" : "Continue with YouTube Music";
+    }
+
+    // Spotify & YouTube Music form headings, banners, and submit buttons
+    for (const key of ["spotify", "youtube"]) {
+      const p = paths[key];
+      const serviceLabel = p.label;
+      if (hasSub) {
+        p.heading.textContent = `Change ${serviceLabel} Playlist`;
+        p.replacingBanner.textContent = `Replacing your current playlist: "${mySub.title}"`;
+        p.replacingBanner.classList.remove("hidden");
+        p.submitBtn.textContent = "Change Playlist";
+        if (!p.nameInput.value.trim() && mySub.contributorName) {
+          p.nameInput.value = mySub.contributorName;
+        }
+      } else {
+        p.heading.textContent = `Add ${serviceLabel} Playlist`;
+        p.replacingBanner.classList.add("hidden");
+        p.submitBtn.textContent = `Add to ${currentRoom.name}`;
+      }
+    }
+  }
+
   // =========================================================
   // SCREEN 1: BLEND CONNECT (Single-choice Spotify vs YT Music)
   // =========================================================
@@ -471,8 +549,14 @@ async function initRoom(code) {
         ? "Selected"
         : `Select ${s.label}`;
     }
-    connectContinueBtn.textContent =
-      selectedService === "spotify" ? "Continue with Spotify" : "Continue with YouTube Music";
+    const hasSub = Boolean(getMySubmission(currentRoom));
+    connectContinueBtn.textContent = hasSub
+      ? selectedService === "spotify"
+        ? "Change with Spotify"
+        : "Change with YouTube Music"
+      : selectedService === "spotify"
+      ? "Continue with Spotify"
+      : "Continue with YouTube Music";
   }
 
   serviceCards.spotify.card.addEventListener("click", () => selectService("spotify"));
@@ -647,8 +731,9 @@ async function initRoom(code) {
 
       p.errorBox.classList.add("hidden");
       p.submitBtn.disabled = true;
-      const prevLabel = p.submitBtn.textContent;
-      p.submitBtn.textContent = "Adding playlist...";
+      const existingSub = getMySubmission(currentRoom);
+      const isReplacing = Boolean(existingSub);
+      p.submitBtn.textContent = isReplacing ? "Changing playlist..." : "Adding playlist...";
 
       try {
         saveName(contributorName);
@@ -656,10 +741,29 @@ async function initRoom(code) {
           myAvatar.name = contributorName.slice(0, 12);
           saveAvatarConfig(myAvatar);
         }
-        const data = await apiRequest(`/api/blends/${encodeURIComponent(code)}/submissions`, {
-          method: "POST",
-          body: JSON.stringify({ contributorName, playlistUrl }),
-        });
+
+        let data;
+        if (isReplacing) {
+          const token = getEditTokens()[existingSub.id] || "";
+          data = await apiRequest(
+            `/api/blends/${encodeURIComponent(code)}/submissions/${encodeURIComponent(existingSub.id)}`,
+            {
+              method: "PUT",
+              headers: {
+                ...(token ? { "X-Edit-Token": token } : {}),
+                "X-Client-Id": myClientId,
+              },
+              body: JSON.stringify({ contributorName, playlistUrl, clientId: myClientId }),
+            }
+          );
+        } else {
+          data = await apiRequest(`/api/blends/${encodeURIComponent(code)}/submissions`, {
+            method: "POST",
+            headers: { "X-Client-Id": myClientId },
+            body: JSON.stringify({ contributorName, playlistUrl, clientId: myClientId }),
+          });
+        }
+
         if (data.submission?.id && data.editToken) {
           saveEditToken(data.submission.id, data.editToken);
         }
@@ -668,14 +772,21 @@ async function initRoom(code) {
         p.previewBox.classList.add("hidden");
         await loadRoom();
         syncPresence({ includeAvatar: true });
-        showToast(`Added "${data.submission.title}" to ${currentRoom.name}!`);
+        showToast(
+          isReplacing
+            ? `Changed playlist to "${data.submission.title}"!`
+            : `Added "${data.submission.title}" to ${currentRoom.name}!`
+        );
         showScreen("live");
       } catch (err) {
+        if (err?.data?.code === "already_submitted") {
+          await loadRoom({ silent: true });
+        }
         p.errorBox.textContent = err.message;
         p.errorBox.classList.remove("hidden");
       } finally {
         p.submitBtn.disabled = false;
-        p.submitBtn.textContent = prevLabel;
+        updatePlaylistActionUi();
       }
     });
   }
@@ -789,6 +900,120 @@ async function initRoom(code) {
       .slice(0, 24) || "You";
   }
 
+  let miniAvatarCounter = 0;
+
+  function isMyPersonName(name) {
+    const clean = String(name || "").trim().toLowerCase();
+    if (!clean) return false;
+    const candidates = [
+      myAvatar.name && myAvatar.name !== "You" ? myAvatar.name : "",
+      getSavedName(),
+      getMySubmission(currentRoom)?.contributorName,
+    ]
+      .map((v) => String(v || "").trim().toLowerCase())
+      .filter((v) => v && v !== "you");
+    return candidates.includes(clean);
+  }
+
+  function resolveAvatarForPerson(name) {
+    const clean = String(name || "Guest").trim() || "Guest";
+    const key = clean.toLowerCase();
+
+    if (isMyPersonName(clean)) {
+      return { ...DEFAULT_AVATAR, ...myAvatar, name: clean };
+    }
+
+    const members = Array.isArray(liveState?.members) ? liveState.members : [];
+    const hostKey = String(currentRoom?.hostName || "Host").trim().toLowerCase();
+
+    const byName = members.find(
+      (m) =>
+        String(m.displayName || "").trim().toLowerCase() === key &&
+        m.avatar &&
+        Object.keys(m.avatar).length > 0
+    );
+    if (byName) {
+      return { ...DEFAULT_AVATAR, ...byName.avatar, name: clean };
+    }
+
+    if (key === hostKey) {
+      const hostMember = members.find(
+        (m) => m.isHost && m.avatar && Object.keys(m.avatar).length > 0
+      );
+      if (hostMember) {
+        return { ...DEFAULT_AVATAR, ...hostMember.avatar, name: clean };
+      }
+    }
+
+    return createDeterministicAvatar(clean);
+  }
+
+  function dedupePickers(rawList, fallbackName) {
+    const seen = new Set();
+    const out = [];
+    for (const item of rawList || []) {
+      const clean = String(item || "").trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(clean);
+    }
+    if (out.length === 0 && fallbackName) {
+      out.push(String(fallbackName).trim() || "Host");
+    }
+    return out;
+  }
+
+  function resolveTrackPickers(rawPickers, rawPickerName, matchedTrack, fallbackHost) {
+    const merged = [];
+    if (Array.isArray(rawPickers)) {
+      for (const p of rawPickers) merged.push(p);
+    }
+    if (rawPickerName) {
+      merged.push(rawPickerName);
+    }
+    if (matchedTrack?.contributors) {
+      for (const c of matchedTrack.contributors) merged.push(c);
+    } else if (matchedTrack?.picker) {
+      merged.push(matchedTrack.picker);
+    }
+    return dedupePickers(merged, fallbackHost || currentRoom?.hostName || "Host");
+  }
+
+  function formatPickersText(pickers) {
+    const names = (pickers || []).map((n) => (isMyPersonName(n) ? "You" : n));
+    if (names.length === 0) return currentRoom?.hostName || "Host";
+    if (names.length === 1) return names[0];
+    if (names.length === 2) return `${names[0]} & ${names[1]}`;
+    if (names.length === 3) return `${names[0]}, ${names[1]} & ${names[2]}`;
+    return `${names[0]}, ${names[1]} & ${names.length - 2} others`;
+  }
+
+  function renderPickerAvatarStack(pickers, { size = "md", maxVisible = 3 } = {}) {
+    const list = dedupePickers(pickers, currentRoom?.hostName || "Host");
+    const visible = list.slice(0, maxVisible);
+    const overflow = list.length - visible.length;
+    const sizeCls = size === "sm" ? "is-sm" : "";
+
+    const circles = visible
+      .map((person, idx) => {
+        const av = resolveAvatarForPerson(person);
+        const isMe = isMyPersonName(person);
+        const label = isMe ? `${person} (You)` : person;
+        const idPrefix = `mav-${++miniAvatarCounter}`;
+        return `<span class="picker-avatar-circle ${sizeCls} ${isMe ? "is-you" : ""}" style="z-index:${visible.length - idx};" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"><svg viewBox="32 6 76 76" aria-hidden="true">${renderAvatarRigInner(av, idPrefix)}</svg></span>`;
+      })
+      .join("");
+
+    const moreBadge =
+      overflow > 0
+        ? `<span class="picker-avatar-more" title="${escapeHtml(list.slice(maxVisible).join(", "))}">+${overflow}</span>`
+        : "";
+
+    return circles + moreBadge;
+  }
+
   // 3D Dance Floor moved to Android Auto; guests still sync presence & custom avatars via /live.
 
   function updateLiveProgressBar() {
@@ -822,11 +1047,9 @@ async function initRoom(code) {
     if (hostLive) {
       const np = liveState.nowPlaying;
       const matched = findMatchingMixedTrack(np.title, np.artists);
-      const picker = np.pickerName || matched?.picker || currentRoom.hostName;
-      npPickerInitial.textContent = getInitial(picker);
-      npPickerLabel.textContent = np.pickerName || matched?.picker
-        ? `Picked by ${picker}`
-        : `Live on ${currentRoom.hostName}'s ViMusic`;
+      const pickers = resolveTrackPickers(np.pickers, np.pickerName, matched, currentRoom.hostName);
+      npPickerAvatars.innerHTML = renderPickerAvatarStack(pickers, { size: "sm", maxVisible: 3 });
+      npPickerLabel.textContent = `Picked by ${formatPickersText(pickers)}`;
       npSourcePill.textContent = np.isPlaying ? "ViMusic Live" : "Paused";
       npTrackTitle.textContent = np.title;
       npTrackArtist.textContent = np.artists || `Playing on ${currentRoom.hostName}'s ViMusic`;
@@ -839,8 +1062,9 @@ async function initRoom(code) {
     } else {
       const currentTrack = mixedQueue[nowPlayingIndex] || null;
       if (currentTrack) {
-        npPickerInitial.textContent = getInitial(currentTrack.picker);
-        npPickerLabel.textContent = `Picked by ${currentTrack.picker}`;
+        const pickers = resolveTrackPickers(null, currentTrack.picker, currentTrack, currentRoom.hostName);
+        npPickerAvatars.innerHTML = renderPickerAvatarStack(pickers, { size: "sm", maxVisible: 3 });
+        npPickerLabel.textContent = `Picked by ${formatPickersText(pickers)}`;
         npSourcePill.textContent = currentTrack.source === "spotify" ? "Spotify" : "YouTube Music";
         npTrackTitle.textContent = currentTrack.title;
         npTrackArtist.textContent = currentTrack.artists || "Mixed in ViMusic Blend";
@@ -855,7 +1079,7 @@ async function initRoom(code) {
         npProgressFill.style.width = "35%";
       } else if ((currentRoom.submissions || []).length > 0) {
         const subCount = currentRoom.submissions.length;
-        npPickerInitial.textContent = getInitial(currentRoom.hostName);
+        npPickerAvatars.innerHTML = renderPickerAvatarStack([currentRoom.hostName], { size: "sm", maxVisible: 1 });
         npPickerLabel.textContent = `Hosted by ${currentRoom.hostName}`;
         npSourcePill.textContent = "Standby";
         npTrackTitle.textContent = `Waiting for ${currentRoom.hostName}'s ViMusic`;
@@ -865,7 +1089,7 @@ async function initRoom(code) {
         npTimeTotal.textContent = "Ready";
         npProgressFill.style.width = "100%";
       } else {
-        npPickerInitial.textContent = getInitial(currentRoom.hostName);
+        npPickerAvatars.innerHTML = renderPickerAvatarStack([currentRoom.hostName], { size: "sm", maxVisible: 1 });
         npPickerLabel.textContent = `Hosted by ${currentRoom.hostName}`;
         npSourcePill.textContent = "ViMusic";
         npTrackTitle.textContent = `${currentRoom.hostName}'s Favorites`;
@@ -917,46 +1141,47 @@ async function initRoom(code) {
 
   function renderQueueAndPlaylists() {
     if (!currentRoom) return;
-    const myName = (myAvatar.name || getSavedName() || "").trim().toLowerCase();
 
     // Up Next list: prefer host's REAL live ViMusic queue when broadcasting!
     const liveUpNext =
       liveState?.isHostLive && Array.isArray(liveState.nowPlaying?.upNext) && liveState.nowPlaying.upNext.length > 0
         ? liveState.nowPlaying.upNext.map((t) => {
             const matched = findMatchingMixedTrack(t.title, t.artists);
+            const pickers = resolveTrackPickers(t.pickers, t.pickerName, matched, currentRoom.hostName);
             return {
               title: t.title,
               artists: t.artists || "",
-              picker: matched?.picker || currentRoom.hostName,
+              pickers,
               source: matched?.source || "vimusic",
-              isMatch: Boolean(matched?.isMatch),
+              isMatch: pickers.length >= 2 || Boolean(matched?.isMatch),
             };
           })
         : null;
 
-    const upcoming = liveUpNext || mixedQueue.slice(nowPlayingIndex + 1, nowPlayingIndex + 7);
+    const upcoming =
+      liveUpNext ||
+      mixedQueue.slice(nowPlayingIndex + 1, nowPlayingIndex + 7).map((t) => {
+        const pickers = resolveTrackPickers(null, t.picker, t, currentRoom.hostName);
+        return {
+          title: t.title,
+          artists: t.artists || "",
+          pickers,
+          source: t.source,
+          isMatch: pickers.length >= 2 || Boolean(t.isMatch),
+        };
+      });
+
     if (upcoming.length > 0) {
       upNextList.innerHTML = upcoming
-        .map((track, idx) => {
-          const isMe = myName && track.picker.toLowerCase() === myName;
-          const badgeTone = isMe ? "av-tone-2" : `av-tone-${(idx + 1) % 4}`;
-          const badgeText = isMe ? "You" : getInitial(track.picker);
-          const sourceLabel =
-            track.source === "spotify"
-              ? "Spotify"
-              : track.source === "youtube"
-              ? "YouTube Music"
-              : "ViMusic";
-          const subText = [
-            track.artists,
-            `From ${isMe ? "You" : track.picker} (${sourceLabel})`,
-          ]
+        .map((track) => {
+          const avatarsHtml = renderPickerAvatarStack(track.pickers, { size: "md", maxVisible: 3 });
+          const subText = [track.artists, `From ${formatPickersText(track.pickers)}`]
             .filter(Boolean)
             .join(" · ");
           return `
             <li class="queue-item">
               <div class="queue-left">
-                <span class="queue-badge ${badgeTone}">${escapeHtml(badgeText)}</span>
+                <div class="picker-avatar-stack">${avatarsHtml}</div>
                 <div class="queue-meta">
                   <span class="queue-title">${escapeHtml(track.title)}</span>
                   <span class="queue-sub">${escapeHtml(subText)}</span>
@@ -969,13 +1194,14 @@ async function initRoom(code) {
         .join("");
     } else if ((currentRoom.submissions || []).length > 0) {
       upNextList.innerHTML = currentRoom.submissions
-        .map((sub, idx) => {
+        .map((sub) => {
           const sourceLabel = sub.source === "spotify" ? "Spotify" : "YouTube Music";
           const count = sub.trackCount > 0 ? `${sub.trackCount} tracks` : "Full playlist on sync";
+          const avatarsHtml = renderPickerAvatarStack([sub.contributorName], { size: "md", maxVisible: 1 });
           return `
             <li class="queue-item">
               <div class="queue-left">
-                <span class="queue-badge av-tone-${idx % 4}">${escapeHtml(getInitial(sub.contributorName))}</span>
+                <div class="picker-avatar-stack">${avatarsHtml}</div>
                 <div class="queue-meta">
                   <span class="queue-title">${escapeHtml(sub.title)}</span>
                   <span class="queue-sub">${escapeHtml(sub.contributorName)} · ${escapeHtml(sourceLabel)} · ${escapeHtml(count)}</span>
@@ -999,10 +1225,12 @@ async function initRoom(code) {
 
     // Submitted Playlists list (Host + all submissions with Remove support)
     const editTokens = getEditTokens();
+    const mySub = getMySubmission(currentRoom);
+    const hostAvatarHtml = renderPickerAvatarStack([currentRoom.hostName], { size: "md", maxVisible: 1 });
     const hostHtml = `
       <li class="queue-item">
         <div class="queue-left">
-          <span class="queue-badge av-tone-0">${escapeHtml(getInitial(currentRoom.hostName))}</span>
+          <div class="picker-avatar-stack">${hostAvatarHtml}</div>
           <div class="queue-meta">
             <span class="queue-title">${escapeHtml(currentRoom.hostName)}&apos;s ViMusic Playlist</span>
             <span class="queue-sub">Host · Liked songs by default</span>
@@ -1013,17 +1241,19 @@ async function initRoom(code) {
     `;
 
     const subsHtml = (currentRoom.submissions || [])
-      .map((sub, idx) => {
+      .map((sub) => {
+        const isMine = Boolean(editTokens[sub.id] || (mySub && mySub.id === sub.id));
         const canRemove = Boolean(editTokens[sub.id]);
         const sourceLabel = sub.source === "spotify" ? "Spotify" : "YouTube Music";
         const countMeta =
           sub.trackCount > 0
             ? `${sub.trackCount}${sub.truncated ? "+" : ""} tracks`
             : "Full playlist on sync";
+        const subAvatarHtml = renderPickerAvatarStack([sub.contributorName], { size: "md", maxVisible: 1 });
         return `
-          <li class="queue-item ${canRemove ? "is-mine" : ""}">
+          <li class="queue-item ${isMine ? "is-mine" : ""}">
             <div class="queue-left">
-              <span class="queue-badge ${canRemove ? "av-tone-2" : `av-tone-${(idx + 1) % 4}`}">${canRemove ? "You" : escapeHtml(getInitial(sub.contributorName))}</span>
+              <div class="picker-avatar-stack">${subAvatarHtml}</div>
               <div class="queue-meta">
                 <span class="queue-title">${escapeHtml(sub.title)}</span>
                 <span class="queue-sub">${escapeHtml(sub.contributorName)} · ${escapeHtml(sourceLabel)} · ${escapeHtml(countMeta)}</span>
@@ -1054,6 +1284,7 @@ async function initRoom(code) {
               headers: { "X-Edit-Token": token },
             }
           );
+          removeEditToken(id);
           showToast("Playlist removed");
           await loadRoom();
         } catch (err) {
@@ -1074,7 +1305,7 @@ async function initRoom(code) {
     } else {
       liveRoomSubtitle.textContent = `Waiting for ${currentRoom.hostName}'s ViMusic · Vote to cheer or skip`;
     }
-    liveAddPlaylistBtn.disabled = Boolean(currentRoom.locked);
+    updatePlaylistActionUi();
     renderNowPlayingAndVotes();
     renderQueueAndPlaylists();
   }
@@ -1551,17 +1782,8 @@ async function initRoom(code) {
     connectRoomTitle.textContent = room.name;
     connectRoomSubtitle.textContent = `Pick one music service to pull your group's favorite tracks into ${room.name}.`;
 
-    // Render compact guest avatar stack
-    const myLabel = (myAvatar.name || getSavedName() || "").trim().toLowerCase();
-    const pills = guests.slice(0, 4).map((name, idx) => {
-      const isYou = myLabel && name.toLowerCase() === myLabel;
-      const cls = isYou ? "av-tone-you" : `av-tone-${idx % 4}`;
-      return `<span class="avatar-circle ${cls}" title="${escapeHtml(name)}">${isYou ? "You" : escapeHtml(getInitial(name))}</span>`;
-    });
-    if (!guests.some((n) => myLabel && n.toLowerCase() === myLabel)) {
-      pills.push(`<span class="avatar-circle av-tone-you">You</span>`);
-    }
-    connectGuestAvatars.innerHTML = pills.join("");
+    // Render compact guest clay avatar stack
+    connectGuestAvatars.innerHTML = renderPickerAvatarStack(guests, { size: "sm", maxVisible: 4 });
 
     // Service card stats
     const spSubs = (room.submissions || []).filter((s) => s.source === "spotify");
@@ -1584,9 +1806,8 @@ async function initRoom(code) {
     connectServiceList.classList.toggle("hidden", Boolean(room.locked));
     connectContinueBtn.classList.toggle("hidden", Boolean(room.locked));
 
-    // Update submit CTA labels with room name
-    paths.spotify.submitBtn.textContent = `Add to ${room.name}`;
-    paths.youtube.submitBtn.textContent = `Add to ${room.name}`;
+    // Update Add vs Change Playlist labels across Connect, Spotify, YouTube, and Live Room
+    updatePlaylistActionUi();
 
     // Build mixed queue for Live Room
     const mixed = buildMixedQueue(room);
@@ -1599,7 +1820,9 @@ async function initRoom(code) {
 
   async function loadRoom({ silent = false } = {}) {
     try {
-      const room = await apiRequest(`/api/blends/${encodeURIComponent(code)}`);
+      const room = await apiRequest(`/api/blends/${encodeURIComponent(code)}`, {
+        headers: { "X-Client-Id": myClientId },
+      });
       renderRoom(room);
     } catch (err) {
       if (silent) return;

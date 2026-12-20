@@ -1,4 +1,5 @@
 import {
+  getHeader,
   getQueryParam,
   handleOptions,
   readJsonBody,
@@ -22,19 +23,27 @@ export default async function handler(req, res) {
     const body = await readJsonBody(req);
     const contributorName = String(body?.contributorName || "").trim();
     const playlistUrl = String(body?.playlistUrl || "").trim();
+    const clientId = body?.clientId || getHeader(req, "x-client-id") || null;
 
     if (!contributorName) {
       return sendJson(res, 400, { error: "Please enter your name." });
     }
 
     const playlist = await resolvePlaylistUrl(playlistUrl);
-    const result = await addSubmission(code, { contributorName, playlist });
+    const result = await addSubmission(code, { contributorName, playlist, clientId });
 
     if (result.error === "not_found") {
       return sendJson(res, 404, { error: "Blend room not found." });
     }
     if (result.error === "locked") {
       return sendJson(res, 403, { error: "This blend is locked and not accepting new playlists." });
+    }
+    if (result.error === "already_submitted") {
+      return sendJson(res, 409, {
+        error: "You already added a playlist to this blend. Use Change Playlist to swap it.",
+        code: "already_submitted",
+        existingSubmissionId: result.existingSubmissionId || null,
+      });
     }
     if (result.error === "duplicate") {
       return sendJson(res, 409, { error: "That playlist has already been added to this blend." });

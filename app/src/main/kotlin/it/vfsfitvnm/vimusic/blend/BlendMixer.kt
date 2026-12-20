@@ -12,13 +12,15 @@ data class BlendCandidateTrack(
 data class ContributorBucket(
     val contributorId: String,
     val displayName: String,
-    val tracks: List<BlendCandidateTrack>
+    val tracks: List<BlendCandidateTrack>,
+    val personName: String = displayName
 )
 
 data class BlendMixResult(
     val songIds: List<String>,
     val sharedSongCount: Int,
-    val contributorNames: List<String>
+    val contributorNames: List<String>,
+    val songPickers: Map<String, List<String>> = emptyMap()
 )
 
 /**
@@ -71,16 +73,21 @@ object BlendMixer {
         val songIdToKey = HashMap<String, String>()
         val keyToRepresentativeId = LinkedHashMap<String, String>()
         val keyToContributors = LinkedHashMap<String, LinkedHashSet<String>>()
+        val keyToPickerNames = LinkedHashMap<String, LinkedHashSet<String>>()
         val perContributorKeys = LinkedHashMap<String, LinkedHashSet<String>>()
 
         for (bucket in activeBuckets) {
             val bucketKeys = perContributorKeys.getOrPut(bucket.contributorId) { LinkedHashSet() }
+            val pickerLabel = bucket.personName.trim().ifEmpty { bucket.displayName.trim() }
             for (track in bucket.tracks) {
                 val key = songIdToKey[track.songId] ?: canonicalKey(track).also {
                     songIdToKey[track.songId] = it
                 }
                 keyToRepresentativeId.putIfAbsent(key, track.songId)
                 keyToContributors.getOrPut(key) { LinkedHashSet() }.add(bucket.contributorId)
+                if (pickerLabel.isNotEmpty()) {
+                    keyToPickerNames.getOrPut(key) { LinkedHashSet() }.add(pickerLabel)
+                }
                 bucketKeys.add(key)
             }
         }
@@ -97,8 +104,12 @@ object BlendMixer {
         val sharedKeySet = sharedKeys.toHashSet()
 
         val result = ArrayList<String>(keyToRepresentativeId.size)
+        val songPickers = LinkedHashMap<String, List<String>>(keyToRepresentativeId.size)
         for (key in sharedKeys) {
-            keyToRepresentativeId[key]?.let(result::add)
+            keyToRepresentativeId[key]?.let { repId ->
+                result.add(repId)
+                songPickers[repId] = keyToPickerNames[key]?.toList().orEmpty()
+            }
         }
 
         // 2. Remaining unique tracks per contributor, shuffled within each contributor
@@ -121,7 +132,10 @@ object BlendMixer {
                 while (queue.isNotEmpty()) {
                     val nextKey = queue.removeFirst()
                     if (emitted.add(nextKey)) {
-                        keyToRepresentativeId[nextKey]?.let(result::add)
+                        keyToRepresentativeId[nextKey]?.let { repId ->
+                            result.add(repId)
+                            songPickers[repId] = keyToPickerNames[nextKey]?.toList().orEmpty()
+                        }
                         progressed = true
                         break
                     }
@@ -132,7 +146,8 @@ object BlendMixer {
         return BlendMixResult(
             songIds = result,
             sharedSongCount = sharedKeys.size,
-            contributorNames = activeBuckets.map { it.displayName }
+            contributorNames = activeBuckets.map { it.displayName },
+            songPickers = songPickers
         )
     }
 }

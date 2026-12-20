@@ -169,10 +169,16 @@ export async function getRoomRaw(code) {
   return { room, submissions };
 }
 
-export async function getRoomPublic(code) {
+export async function getRoomPublic(code, { clientId = null } = {}) {
   const result = await getRoomRaw(code);
   if (!result) return null;
-  return toPublicRoom(result.room, result.submissions);
+  const cleanClient = sanitizeClientId(clientId);
+  const pub = toPublicRoom(result.room, result.submissions);
+  if (cleanClient) {
+    const own = result.submissions.find((s) => (s.client_id ?? s.clientId) === cleanClient);
+    pub.mySubmissionId = own ? own.id : null;
+  }
+  return pub;
 }
 
 export async function updateRoom(code, hostSecret, patch) {
@@ -213,7 +219,7 @@ export async function updateRoom(code, hostSecret, patch) {
   return { room: toPublicRoom(db.rooms[existing.room.code], existing.submissions) };
 }
 
-export async function addSubmission(code, { contributorName, playlist }) {
+export async function addSubmission(code, { contributorName, playlist, clientId = null }) {
   assertStorageConfigured();
   const existing = await getRoomRaw(code);
   if (!existing) return { error: "not_found" };
@@ -221,6 +227,16 @@ export async function addSubmission(code, { contributorName, playlist }) {
 
   const cleanContributor = String(contributorName || "").trim().slice(0, 40);
   if (!cleanContributor) return { error: "invalid_contributor" };
+
+  const cleanClient = sanitizeClientId(clientId);
+  if (cleanClient) {
+    const existingOwn = existing.submissions.find(
+      (s) => (s.client_id ?? s.clientId) === cleanClient
+    );
+    if (existingOwn) {
+      return { error: "already_submitted", existingSubmissionId: existingOwn.id };
+    }
+  }
 
   const editToken = generateSecret();
   const row = {
@@ -234,6 +250,7 @@ export async function addSubmission(code, { contributorName, playlist }) {
     track_count: playlist.trackCount || 0,
     truncated: Boolean(playlist.truncated),
     tracks: playlist.tracks || [],
+    client_id: cleanClient,
     edit_token: editToken,
   };
 
@@ -246,7 +263,13 @@ export async function addSubmission(code, { contributorName, playlist }) {
       });
       return { submission: toPublicSubmission(inserted[0]), editToken };
     } catch (err) {
-      if (err.status === 409 || String(err.body || "").includes("23505")) {
+      const bodyStr = String(err.body || "");
+      if (err.status === 409 || bodyStr.includes("23505")) {
+        if (bodyStr.includes("idx_blend_submissions_room_client")) {
+          const fresh = await getRoomRaw(code);
+          const own = fresh?.submissions.find((s) => (s.client_id ?? s.clientId) === cleanClient);
+          return { error: "already_submitted", existingSubmissionId: own?.id || null };
+        }
         return { error: "duplicate" };
       }
       throw err;
@@ -272,6 +295,93 @@ export async function addSubmission(code, { contributorName, playlist }) {
   db.submissions.push(created);
   await writeLocalDb(db);
   return { submission: toPublicSubmission(created), editToken };
+}
+
+export async function replaceSubmission(
+  code,
+  submissionId,
+  { contributorName, playlist, hostSecret = null, editToken = null, clientId = null }
+) {
+  assertStorageConfigured();
+  const existing = await getRoomRaw(code);
+  if (!existing) return { error: "not_found" };
+
+  const target = existing.submissions.find((s) => s.id === submissionId);
+  if (!target) return { error: "submission_not_found" };
+
+  const cleanClient = sanitizeClientId(clientId);
+  const isHost = Boolean(hostSecret && existing.room.host_secret === hostSecret);
+  const isOwnerByToken = Boolean(editToken && target.edit_token === editToken);
+  const isOwnerByClient = Boolean(
+    cleanClient && (target.client_id ?? target.clientId) === cleanClient
+  );
+  if (!isHost && !isOwnerByToken && !isOwnerByClient) {
+    return { error: "forbidden" };
+  }
+  if (existing.room.locked && !isHost) {
+    return { error: "locked" };
+  }
+
+  const cleanContributor = String(contributorName || target.contributor_name || "").trim().slice(0, 40);
+  if (!cleanContributor) return { error: "invalid_contributor" };
+
+  const duplicate = existing.submissions.find(
+    (s) =>
+      s.id !== submissionId &&
+      s.source === playlist.source &&
+      (s.playlist_id ?? s.playlistId) === playlist.playlistId
+  );
+  if (duplicate) return { error: "duplicate" };
+
+  const otherOwnsClient =
+    cleanClient &&
+    existing.submissions.some(
+      (s) => s.id !== submissionId && (s.client_id ?? s.clientId) === cleanClient
+    );
+
+  const patch = {
+    contributor_name: cleanContributor,
+    source: playlist.source,
+    playlist_id: playlist.playlistId,
+    playlist_url: playlist.playlistUrl,
+    title: playlist.title,
+    thumbnail_url: playlist.thumbnailUrl || null,
+    track_count: playlist.trackCount || 0,
+    truncated: Boolean(playlist.truncated),
+    tracks: playlist.tracks || [],
+  };
+  if (cleanClient && !target.client_id && !otherOwnsClient) {
+    patch.client_id = cleanClient;
+  }
+
+  if (useSupabase()) {
+    try {
+      const rows = await supabaseFetch(
+        `blend_submissions?id=eq.${encodeURIComponent(submissionId)}&room_code=eq.${encodeURIComponent(existing.room.code)}`,
+        {
+          method: "PATCH",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify(patch),
+        }
+      );
+      if (!rows?.[0]) return { error: "submission_not_found" };
+      return { submission: toPublicSubmission(rows[0]), editToken: target.edit_token };
+    } catch (err) {
+      if (err.status === 409 || String(err.body || "").includes("23505")) {
+        return { error: "duplicate" };
+      }
+      throw err;
+    }
+  }
+
+  const db = await readLocalDb();
+  const localTarget = db.submissions.find(
+    (s) => s.id === submissionId && s.room_code === existing.room.code
+  );
+  if (!localTarget) return { error: "submission_not_found" };
+  Object.assign(localTarget, patch, { updated_at: new Date().toISOString() });
+  await writeLocalDb(db);
+  return { submission: toPublicSubmission(localTarget), editToken: localTarget.edit_token };
 }
 
 export async function updateSubmissionTracks(submissionId, playlist) {
@@ -385,6 +495,30 @@ function sanitizeHttpUrl(raw) {
   return null;
 }
 
+function sanitizePickers(rawPickers, fallbackSingle = null) {
+  const seen = new Set();
+  const out = [];
+  const push = (val) => {
+    if (typeof val !== "string") return;
+    const clean = val.trim().slice(0, 40);
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(clean);
+  };
+  if (Array.isArray(rawPickers)) {
+    for (const item of rawPickers) {
+      push(item);
+      if (out.length >= 8) break;
+    }
+  }
+  if (out.length === 0 && fallbackSingle) {
+    push(fallbackSingle);
+  }
+  return out;
+}
+
 export function sanitizeNowPlaying(raw) {
   if (raw === null) return null;
   if (!raw || typeof raw !== "object") return null;
@@ -400,10 +534,12 @@ export function sanitizeNowPlaying(raw) {
     ? Math.max(0, Math.min(durationMs || 36_000_000, Math.round(Number(raw.positionMs))))
     : 0;
   const source = ["youtube", "spotify", "vimusic"].includes(raw.source) ? raw.source : "youtube";
-  const pickerName =
+  const rawPickerName =
     typeof raw.pickerName === "string" && raw.pickerName.trim()
       ? raw.pickerName.trim().slice(0, 40)
       : null;
+  const pickers = sanitizePickers(raw.pickers, rawPickerName);
+  const pickerName = rawPickerName || pickers[0] || null;
 
   const upNext = Array.isArray(raw.upNext)
     ? raw.upNext
@@ -412,6 +548,11 @@ export function sanitizeNowPlaying(raw) {
           if (!item || typeof item !== "object") return null;
           const t = String(item.title || "").trim().slice(0, 140);
           if (!t) return null;
+          const itemPickerName =
+            typeof item.pickerName === "string" && item.pickerName.trim()
+              ? item.pickerName.trim().slice(0, 40)
+              : null;
+          const itemPickers = sanitizePickers(item.pickers, itemPickerName);
           return {
             trackId: String(item.trackId || "").trim().slice(0, 120) || null,
             title: t,
@@ -420,6 +561,7 @@ export function sanitizeNowPlaying(raw) {
             durationMs: Number.isFinite(Number(item.durationMs))
               ? Math.max(0, Math.min(36_000_000, Math.round(Number(item.durationMs))))
               : 0,
+            pickers: itemPickers,
           };
         })
         .filter(Boolean)
@@ -434,6 +576,7 @@ export function sanitizeNowPlaying(raw) {
     positionMs,
     isPlaying: Boolean(raw.isPlaying),
     pickerName,
+    pickers,
     source,
     upNext,
     reportedAt: new Date().toISOString(),

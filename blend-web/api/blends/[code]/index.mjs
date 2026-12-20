@@ -23,7 +23,8 @@ export default async function handler(req, res) {
 
   try {
     if (req.method === "GET") {
-      const room = await getRoomPublic(code);
+      const clientId = getHeader(req, "x-client-id");
+      const room = await getRoomPublic(code, { clientId });
       if (!room) {
         return sendJson(res, 404, { error: "Blend room not found." });
       }

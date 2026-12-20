@@ -90,6 +90,7 @@ import it.vfsfitvnm.vimusic.blend.BlendApiClient
 import it.vfsfitvnm.vimusic.blend.BlendDanceFloorRenderer
 import it.vfsfitvnm.vimusic.blend.BlendLiveStatusDto
 import it.vfsfitvnm.vimusic.blend.BlendNowPlayingPayload
+import it.vfsfitvnm.vimusic.blend.BlendPickerStore
 import it.vfsfitvnm.vimusic.blend.BlendUpNextTrackDto
 import it.vfsfitvnm.vimusic.enums.ExoPlayerDiskCacheMaxSize
 import it.vfsfitvnm.vimusic.enums.LiveUpdateIconStyle
@@ -983,10 +984,12 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         coroutineScope.launch(Dispatchers.IO) {
             val playlistName = runCatching { Database.playlistOnce(room.playlistId)?.name }.getOrNull()
+            runCatching { BlendPickerStore.load(room.playlistId) }
             withContext(Dispatchers.Main) {
                 if (activeLiveBlendRoom?.roomCode == room.roomCode) {
                     activeLiveBlendRoomName = playlistName ?: "Live Blend"
                     refreshBlendDanceFloorArtwork(force = true)
+                    scheduleLiveBlendPush(force = true)
                 }
             }
         }
@@ -1046,6 +1049,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         val timeline = player.currentTimeline
         val currentIdx = player.currentMediaItemIndex
         val window = Timeline.Window()
+        val livePlaylistId = activeLiveBlendRoom?.playlistId
+        val currentPickers = livePlaylistId
+            ?.let { BlendPickerStore.pickersFor(it, current.mediaId) }
+            .orEmpty()
         val upNext = buildList {
             if (!timeline.isEmpty && currentIdx >= 0) {
                 val maxEnd = minOf(timeline.windowCount - 1, currentIdx + 6)
@@ -1053,13 +1060,17 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                     val item = timeline.getWindow(i, window).mediaItem
                     val t = item.mediaMetadata.title?.toString()?.trim().orEmpty()
                     if (t.isNotEmpty()) {
+                        val itemPickers = livePlaylistId
+                            ?.let { BlendPickerStore.pickersFor(it, item.mediaId) }
+                            .orEmpty()
                         add(
                             BlendUpNextTrackDto(
                                 trackId = item.mediaId,
                                 title = t,
                                 artists = item.mediaMetadata.artist?.toString()?.trim().orEmpty(),
                                 thumbnailUrl = item.mediaMetadata.artworkUri?.toString(),
-                                durationMs = 0L
+                                durationMs = 0L,
+                                pickers = itemPickers
                             )
                         )
                     }
@@ -1076,6 +1087,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             positionMs = positionMs,
             isPlaying = player.isPlaying,
             source = "youtube",
+            pickerName = currentPickers.firstOrNull(),
+            pickers = currentPickers,
             upNext = upNext
         )
     }

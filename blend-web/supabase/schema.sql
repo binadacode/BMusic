@@ -34,11 +34,18 @@ CREATE TABLE IF NOT EXISTS public.blend_submissions (
     track_count INTEGER NOT NULL DEFAULT 0 CHECK (track_count >= 0),
     truncated BOOLEAN NOT NULL DEFAULT FALSE,
     tracks JSONB NOT NULL DEFAULT '[]'::jsonb,
+    client_id TEXT,
     edit_token TEXT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT blend_submissions_unique_playlist UNIQUE (room_code, source, playlist_id)
 );
+
+-- Idempotent column + 1-playlist-per-guest unique index for existing deployments
+ALTER TABLE public.blend_submissions ADD COLUMN IF NOT EXISTS client_id TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_blend_submissions_room_client
+    ON public.blend_submissions (room_code, client_id)
+    WHERE client_id IS NOT NULL;
 
 -- Index FK + ordering column for fast room fetches
 CREATE INDEX IF NOT EXISTS idx_blend_submissions_room_created

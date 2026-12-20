@@ -16,7 +16,7 @@
       href="https://fonts.googleapis.com/css2?family=Afacad+Flux:wght@600;700&family=Instrument+Sans:wght@400;500;600&family=Spline+Sans+Mono:wght@500&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=live3" />
+    <link rel="stylesheet" href="/styles.css?v=live4" />
   </head>
   <body>
     <main class="phone-shell">
@@ -171,6 +171,7 @@
             <div id="connect-locked-banner" class="banner banner-warn hidden">
               This blend is locked by the host and no longer accepting new playlists.
             </div>
+            <div id="connect-replacing-banner" class="banner banner-info hidden"></div>
 
             <!-- Two separate single-choice music service cards (only 1 allowed) -->
             <div id="connect-service-list" class="service-list" role="radiogroup" aria-label="Choose one music service">
@@ -256,13 +257,14 @@
                 </span>
                 <span class="label-sm" style="color: var(--on-surface-variant);">Spotify · Public Links</span>
               </div>
-              <h1 class="display-title">Add Spotify Playlist</h1>
+              <h1 id="sp-heading" class="display-title">Add Spotify Playlist</h1>
               <p class="body-md">
                 Paste any public Spotify playlist link to drop your tracks into the mix — no sign-in required.
               </p>
             </div>
 
             <form id="sp-form" class="form-stack">
+              <div id="sp-replacing-banner" class="banner banner-info hidden"></div>
               <label class="field">
                 <span class="field-label">Your Name</span>
                 <input id="sp-name" class="input" type="text" maxlength="40" placeholder="Alex" required />
@@ -333,13 +335,14 @@
                 </span>
                 <span class="label-sm" style="color: var(--on-surface-variant);">YouTube Music · Public or Unlisted</span>
               </div>
-              <h1 class="display-title">Add YouTube Music Playlist</h1>
+              <h1 id="yt-heading" class="display-title">Add YouTube Music Playlist</h1>
               <p class="body-md">
                 Paste any public or unlisted YouTube Music playlist link — no sign-in required.
               </p>
             </div>
 
             <form id="yt-form" class="form-stack">
+              <div id="yt-replacing-banner" class="banner banner-info hidden"></div>
               <label class="field">
                 <span class="field-label">Your Name</span>
                 <input id="yt-name" class="input" type="text" maxlength="40" placeholder="Jordan" required />
@@ -419,8 +422,8 @@
             <article class="card card-strong" aria-label="Now playing">
               <div class="np-top">
                 <div class="np-picker">
-                  <span id="np-picker-initial" class="np-picker-badge">H</span>
-                  <span id="np-picker-label" class="label-sm">Picked by Host</span>
+                  <span id="np-picker-avatars" class="picker-avatar-stack picker-avatar-stack-sm"></span>
+                  <span id="np-picker-label" class="label-sm np-picker-label">Picked by Host</span>
                 </div>
                 <span id="np-source-pill" class="pill pill-service">ViMusic</span>
               </div>
@@ -485,11 +488,13 @@
           <footer class="screen-footer">
             <div class="footer-grid-2">
               <button id="live-add-playlist-btn" class="btn btn-primary" type="button">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <line x1="12" y1="5" x2="12" y2="19" />
-                  <line x1="5" y1="12" x2="19" y2="12" />
-                </svg>
-                <span>Add Playlist</span>
+                <span id="live-add-playlist-icon" class="btn-icon-slot" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="12" y1="5" x2="12" y2="19" />
+                    <line x1="5" y1="12" x2="19" y2="12" />
+                  </svg>
+                </span>
+                <span id="live-add-playlist-label">Add Playlist</span>
               </button>
               <button id="open-avatar-btn" class="btn btn-secondary" type="button">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -590,6 +595,6 @@
     </main>
 
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-    <script src="/app.js?v=live3" type="module"></script>
+    <script src="/app.js?v=live4" type="module"></script>
   </body>
 </html>
