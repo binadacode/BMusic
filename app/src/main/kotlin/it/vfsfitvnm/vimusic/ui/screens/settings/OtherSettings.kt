@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import it.vfsfitvnm.vimusic.Database
 import it.vfsfitvnm.vimusic.LocalPlayerAwareWindowInsets
 import it.vfsfitvnm.vimusic.blend.BlendApiClient
+import it.vfsfitvnm.vimusic.car.AutoDanceFloorRuntime
 import it.vfsfitvnm.vimusic.query
 import it.vfsfitvnm.vimusic.service.PlayerMediaBrowserService
 import it.vfsfitvnm.vimusic.ui.components.themed.Header
@@ -68,6 +69,18 @@ fun OtherSettings() {
                         if (b) enabledFlag else disabledFlag,
                         PackageManager.DONT_KILL_APP
                     )
+                    return a == b
+                }
+            }
+        )
+    }
+
+    var isCarDanceFloorEnabled by remember {
+        mutableStateOf(
+            value = AutoDanceFloorRuntime.isCarAppEnabled(context),
+            policy = object : SnapshotMutationPolicy<Boolean> {
+                override fun equivalent(a: Boolean, b: Boolean): Boolean {
+                    AutoDanceFloorRuntime.setCarAppEnabled(context, b)
                     return a == b
                 }
             }
@@ -144,6 +157,19 @@ fun OtherSettings() {
             isChecked = isAndroidAutoEnabled,
             onCheckedChange = { isAndroidAutoEnabled = it }
         )
+
+        if (AutoDanceFloorRuntime.isCarAppToggleable) {
+            SwitchSettingEntry(
+                title = "3D Dance Floor Car App",
+                text = "Show fullscreen live dancing stage on Android Auto (${AutoDanceFloorRuntime.mode.displayName})",
+                isChecked = isCarDanceFloorEnabled,
+                onCheckedChange = { isCarDanceFloorEnabled = it }
+            )
+        } else {
+            SettingsDescription(
+                text = "Android Auto Dance Floor mode: ${AutoDanceFloorRuntime.mode.displayName}"
+            )
+        }
 
         SettingsGroupSpacer()
 

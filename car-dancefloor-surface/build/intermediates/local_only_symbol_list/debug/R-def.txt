@@ -1,0 +1,7 @@
+R_DEF: Internal format may change without notice
+local
+drawable ic_car_next
+drawable ic_car_pause
+drawable ic_car_play
+drawable ic_car_prev
+xml automotive_app_desc

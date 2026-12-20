@@ -1,0 +1,3 @@
+-keep class it.vfsfitvnm.vimusic.car.surface.BlendCarAppService { *; }
+-keep class it.vfsfitvnm.vimusic.car.surface.BlendCarSession { *; }
+-keep class it.vfsfitvnm.vimusic.car.surface.BlendDanceFloorCarScreen { *; }

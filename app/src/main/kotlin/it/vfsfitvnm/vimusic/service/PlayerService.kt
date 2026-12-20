@@ -92,6 +92,9 @@ import it.vfsfitvnm.vimusic.blend.BlendLiveStatusDto
 import it.vfsfitvnm.vimusic.blend.BlendNowPlayingPayload
 import it.vfsfitvnm.vimusic.blend.BlendPickerStore
 import it.vfsfitvnm.vimusic.blend.BlendUpNextTrackDto
+import it.vfsfitvnm.vimusic.car.contract.AutoDanceFloorBridge
+import it.vfsfitvnm.vimusic.car.contract.AutoDanceFloorState
+import it.vfsfitvnm.vimusic.car.contract.AutoTransportController
 import it.vfsfitvnm.vimusic.enums.ExoPlayerDiskCacheMaxSize
 import it.vfsfitvnm.vimusic.enums.LiveUpdateIconStyle
 import it.vfsfitvnm.vimusic.enums.LiveUpdatePillStyle
@@ -391,6 +394,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         mediaSession.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS)
         mediaSession.setCallback(SessionCallback(player))
         mediaSession.setPlaybackState(stateBuilder.build())
+        publishAutoDanceFloorState()
         mediaSession.isActive = true
 
         notificationActionReceiver = NotificationActionReceiver(player) {
@@ -436,6 +440,31 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
 
         maybeResumePlaybackWhenDeviceConnected()
+
+        AutoDanceFloorBridge.registerTransportController(object : AutoTransportController {
+            override fun togglePlayPause() {
+                handler.post {
+                    if (player.shouldBePlaying) {
+                        player.pause()
+                    } else {
+                        player.play()
+                    }
+                }
+            }
+
+            override fun skipToNext() {
+                handler.post {
+                    runCatching { player.forceSeekToNext() }
+                }
+            }
+
+            override fun skipToPrevious() {
+                handler.post {
+                    runCatching { player.forceSeekToPrevious() }
+                }
+            }
+        })
+        publishAutoDanceFloorState()
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -448,6 +477,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     override fun onDestroy() {
         maybeSavePlayerQueue()
         stopLiveBlendSessionInternal(clearRemote = false)
+        AutoDanceFloorBridge.registerTransportController(null)
+        AutoDanceFloorBridge.updateState(AutoDanceFloorState())
 
         preferences.unregisterOnSharedPreferenceChangeListener(this)
 
@@ -821,6 +852,33 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
 
         mediaSession.setMetadata(metadataBuilder.build())
+        publishAutoDanceFloorState()
+    }
+
+    private fun publishAutoDanceFloorState() {
+        val status = _liveBlendStatus.value
+        val fallbackRoomName = activeLiveBlendRoomName ?: "ViMusic Dance Floor"
+        val fallbackHostName = preferences.getString(blendHostNameKey, "Host")?.trim().orEmpty().ifEmpty { "Host" }
+        val trackTitle = player.mediaMetadata.title?.toString()?.trim().orEmpty()
+        val trackArtist = player.mediaMetadata.artist?.toString()?.trim().orEmpty()
+        val albumArt = bitmapProvider.lastBitmap?.takeIf { !it.isRecycled }
+        val durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
+        val positionMs = player.currentPosition.coerceAtLeast(0L)
+
+        AutoDanceFloorBridge.updateState(
+            BlendDanceFloorRenderer.toAutoState(
+                isLiveBlendActive = activeLiveBlendRoom != null,
+                status = status,
+                fallbackRoomName = fallbackRoomName,
+                fallbackHostName = fallbackHostName,
+                trackTitle = trackTitle,
+                trackArtist = trackArtist,
+                isPlaying = player.isPlaying,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                albumArt = albumArt
+            )
+        )
     }
 
     private fun refreshBlendDanceFloorArtwork(force: Boolean = false) {
@@ -956,6 +1014,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             .setBufferedPosition(player.bufferedPosition)
 
         mediaSession.setPlaybackState(stateBuilder.build())
+        publishAutoDanceFloorState()
 
         if (events.containsAny(
                 Player.EVENT_PLAYBACK_STATE_CHANGED,
@@ -1116,6 +1175,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                         if (status.roomName.isNotBlank()) {
                             activeLiveBlendRoomName = status.roomName
                         }
+                        publishAutoDanceFloorState()
                         refreshBlendDanceFloorArtwork(force = false)
                     }
                 }
