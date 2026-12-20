@@ -130,6 +130,10 @@ interface Database {
     @Query("SELECT id, name, (SELECT COUNT(*) FROM SongPlaylistMap WHERE playlistId = Playlist.id) as songCount FROM Playlist WHERE id NOT IN (SELECT playlistId FROM BlendRoom) ORDER BY name ASC")
     fun nonBlendPlaylistPreviews(): Flow<List<PlaylistPreview>>
 
+    @Transaction
+    @Query("SELECT id, name, (SELECT COUNT(*) FROM SongPlaylistMap WHERE playlistId = Playlist.id) as songCount FROM Playlist WHERE id IN (SELECT playlistId FROM BlendRoom) ORDER BY id DESC")
+    fun blendPlaylistPreviews(): Flow<List<PlaylistPreview>>
+
     @Query("SELECT * FROM BlendRoom WHERE playlistId = :playlistId")
     fun blendRoom(playlistId: Long): Flow<BlendRoom?>
 

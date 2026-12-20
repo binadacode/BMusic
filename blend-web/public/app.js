@@ -6,13 +6,11 @@ import {
   SHOE_COLORS,
   SKIN_TONES,
   TOP_COLORS,
-  createDeterministicAvatar,
   createRandomAvatar,
   loadSavedAvatar,
   renderAvatarRigInner,
-  renderAvatarSvg,
   saveAvatarConfig,
-} from "./avatar.js?v=live2";
+} from "./avatar.js?v=live3";
 
 const STORAGE_THEME = "vimusic_blend_theme_v2";
 const STORAGE_NAME = "vimusic_blend_contributor_name";
@@ -314,9 +312,6 @@ async function initRoom(code) {
   // Live Room elements
   const liveRoomTitle = document.getElementById("live-room-title");
   const liveRoomSubtitle = document.getElementById("live-room-subtitle");
-  const hypeZone = document.getElementById("hype-tier-zone");
-  const gentleZone = document.getElementById("gentle-tier-zone");
-  const sulkZone = document.getElementById("sulk-tier-zone");
   const openAvatarBtn = document.getElementById("open-avatar-btn");
   const npPickerInitial = document.getElementById("np-picker-initial");
   const npPickerLabel = document.getElementById("np-picker-label");
@@ -365,7 +360,6 @@ async function initRoom(code) {
   let liveState = null;
   let liveSyncedAtMs = Date.now();
   let lastSubmissionSig = "";
-  let lastDanceFloorKey = "";
   let lastSkipNotifiedTrackId = null;
   let voteRequestInFlight = false;
   let myLocalVote = null; // "cheer" | "skip" | null (optimistic override)
@@ -795,154 +789,7 @@ async function initRoom(code) {
       .slice(0, 24) || "You";
   }
 
-  function renderDanceFloor({ force = false } = {}) {
-    if (!currentRoom) return;
-
-    const myName = getMyDisplayName();
-    const myKey = myName.toLowerCase();
-    const myVote = getMyCurrentVote();
-
-    const hypeList = [];
-    const gentleList = [];
-    const sulkList = [];
-    const representedNames = new Set([myKey]);
-
-    const placeEntry = (entry, tier) => {
-      if (tier === "hype") hypeList.push(entry);
-      else if (tier === "sulk") sulkList.push(entry);
-      else gentleList.push(entry);
-    };
-
-    // 1. Place real synced room members from Supabase (with their customized 3D clay avatars!)
-    const serverMembers = Array.isArray(liveState?.members) ? liveState.members : [];
-    let otherCount = 0;
-    for (const member of serverMembers) {
-      if (member.clientId === myClientId) continue;
-      if (otherCount >= 6) break;
-      const label = (member.displayName || "Guest").trim();
-      representedNames.add(label.toLowerCase());
-      const hasCustom = member.avatar && Object.keys(member.avatar).length > 0;
-      const av = hasCustom
-        ? { ...DEFAULT_AVATAR, ...member.avatar, name: label }
-        : createDeterministicAvatar(label, otherCount + 1);
-      const tier =
-        member.currentVote === "cheer"
-          ? "hype"
-          : member.currentVote === "skip"
-          ? "sulk"
-          : av.vibe === "cheer"
-          ? "hype"
-          : av.vibe === "skip"
-          ? "sulk"
-          : "gentle";
-      placeEntry(
-        {
-          id: member.clientId,
-          avatar: av,
-          label,
-          isYou: false,
-          delay: (otherCount % 4) * 140,
-        },
-        tier
-      );
-      otherCount++;
-    }
-
-    // 2. Fill in playlist contributors who haven't joined the Live Room yet
-    const fallbackGuests = getUniqueGuests(currentRoom).filter(
-      (n) => !representedNames.has(n.toLowerCase())
-    );
-    for (const name of fallbackGuests) {
-      if (otherCount >= 6) break;
-      const av = createDeterministicAvatar(name, otherCount + 1);
-      placeEntry(
-        {
-          id: `sub:${name.toLowerCase()}`,
-          avatar: av,
-          label: name,
-          isYou: false,
-          delay: (otherCount % 4) * 140,
-        },
-        "gentle"
-      );
-      otherCount++;
-    }
-
-    // 3. Place "You" on the tier driven by your live vote (or avatar vibe if neutral)
-    const youTier =
-      myVote === "cheer"
-        ? "hype"
-        : myVote === "skip"
-        ? "sulk"
-        : myAvatar.vibe === "cheer"
-        ? "hype"
-        : myAvatar.vibe === "skip"
-        ? "sulk"
-        : "gentle";
-
-    placeEntry(
-      {
-        id: myClientId,
-        avatar: myAvatar,
-        label: myName,
-        isYou: true,
-        delay: 60,
-      },
-      youTier
-    );
-
-    // Avoid resetting CSS 3D animations if dancers & avatars haven't changed
-    const renderKey = JSON.stringify({
-      h: hypeList.map((e) => [e.id, e.label, e.avatar]),
-      g: gentleList.map((e) => [e.id, e.label, e.avatar]),
-      s: sulkList.map((e) => [e.id, e.label, e.avatar]),
-    });
-    if (!force && renderKey === lastDanceFloorKey) return;
-    lastDanceFloorKey = renderKey;
-
-    const renderDancer = (entry, mode, slotId) => {
-      const animClass =
-        mode === "hype"
-          ? "avatar-3d-hype"
-          : mode === "sulk"
-          ? "avatar-3d-sulk"
-          : "avatar-3d-gentle";
-      const shadowClass =
-        mode === "hype"
-          ? "shadow-3d-hype"
-          : mode === "sulk"
-          ? "shadow-3d-sulk"
-          : "shadow-3d-gentle";
-      const propInfo = entry.avatar?.prop ? PROPS_MAP[entry.avatar.prop] : null;
-      const propHtml = propInfo
-        ? `<span class="dancer-prop-mini prop-float" aria-hidden="true"><svg viewBox="0 0 24 24">${propInfo.svg}</svg></span>`
-        : "";
-      const tag = entry.isYou ? "button" : "div";
-      const extraAttrs = entry.isYou
-        ? `type="button" data-open-avatar="true" title="Tap to customize your avatar"`
-        : "";
-      const classes = `dancer-slot ${entry.isYou ? "is-you" : ""} ${mode === "hype" ? "is-hype" : ""}`;
-      return `
-        <${tag} class="${classes}" ${extraAttrs}>
-          <div class="dancer-figure ${animClass}" style="animation-delay: ${entry.delay}ms;">
-            ${renderAvatarSvg(entry.avatar, `df-${slotId}`)}
-            ${propHtml}
-          </div>
-          <div class="avatar-shadow-3d ${shadowClass}" style="animation-delay: ${entry.delay}ms;" aria-hidden="true"></div>
-          <span class="dancer-name">${escapeHtml(entry.label)}</span>
-        </${tag}>
-      `;
-    };
-
-    hypeZone.innerHTML = hypeList.map((e, i) => renderDancer(e, "hype", `h${i}`)).join("");
-    gentleZone.innerHTML = gentleList.map((e, i) => renderDancer(e, "gentle", `g${i}`)).join("");
-    sulkZone.innerHTML = sulkList.map((e, i) => renderDancer(e, "sulk", `s${i}`)).join("");
-
-    const youBtn = roomFlow.querySelector("[data-open-avatar]");
-    if (youBtn) {
-      youBtn.addEventListener("click", () => showScreen("avatar"));
-    }
-  }
+  // 3D Dance Floor moved to Android Auto; guests still sync presence & custom avatars via /live.
 
   function updateLiveProgressBar() {
     if (!liveState?.isHostLive || !liveState.nowPlaying) return;
@@ -1228,7 +1075,6 @@ async function initRoom(code) {
       liveRoomSubtitle.textContent = `Waiting for ${currentRoom.hostName}'s ViMusic · Vote to cheer or skip`;
     }
     liveAddPlaylistBtn.disabled = Boolean(currentRoom.locked);
-    renderDanceFloor();
     renderNowPlayingAndVotes();
     renderQueueAndPlaylists();
   }
@@ -1321,7 +1167,6 @@ async function initRoom(code) {
     // Optimistic UI update
     myLocalVote = nextVote;
     myLocalVoteTrackKey = activeKey;
-    renderDanceFloor();
     renderNowPlayingAndVotes();
 
     voteRequestInFlight = true;
@@ -1680,13 +1525,13 @@ async function initRoom(code) {
       paths.youtube.nameInput.value = myAvatar.name;
     }
     saveAvatarBtn.disabled = true;
-    saveAvatarBtn.textContent = "Joining Dance Floor...";
+    saveAvatarBtn.textContent = "Syncing Avatar...";
     try {
       await syncPresence({ includeAvatar: true });
-      showToast("Avatar synced live to the dance floor!");
+      showToast("Avatar synced live to Android Auto!");
     } finally {
       saveAvatarBtn.disabled = false;
-      saveAvatarBtn.textContent = "Save & Join Dance Floor";
+      saveAvatarBtn.textContent = "Save & Sync Avatar";
     }
     showScreen("live");
   });

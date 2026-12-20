@@ -16,7 +16,7 @@
       href="https://fonts.googleapis.com/css2?family=Afacad+Flux:wght@600;700&family=Instrument+Sans:wght@400;500;600&family=Spline+Sans+Mono:wght@500&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=live2" />
+    <link rel="stylesheet" href="/styles.css?v=live3" />
   </head>
   <body>
     <main class="phone-shell">
@@ -236,7 +236,7 @@
               Continue with Spotify
             </button>
             <button id="connect-open-live-btn" class="btn btn-secondary btn-full" type="button">
-              Open Live Dance Floor
+              Open Live Room
             </button>
           </footer>
         </section>
@@ -395,7 +395,7 @@
         </section>
 
         <!-- =======================================================
-             SCREEN 3: LIVE ROOM + 3D DANCE FLOOR
+             SCREEN 3: LIVE ROOM (3D Dance Floor lives on Android Auto)
              ======================================================= -->
         <section id="screen-live-room" class="screen hidden" aria-label="Live Blend Room">
           <div class="screen-main">
@@ -414,37 +414,6 @@
                 Playing on Host&apos;s ViMusic · Vote to cheer or skip
               </p>
             </div>
-
-            <!-- 3D Party Dance Floor -->
-            <section class="dancefloor-card" aria-label="3D party dance floor">
-              <div class="dancefloor-head">
-                <span class="label-sm">3D Dance Floor</span>
-                <div style="display: flex; align-items: center; gap: 8px;">
-                  <button id="open-avatar-btn" class="btn-chip" type="button">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <circle cx="12" cy="8" r="4" />
-                      <path d="M4 20c0-4 3.6-6 8-6s8 2 8 6" />
-                    </svg>
-                    <span>Customize Avatar</span>
-                  </button>
-                  <span class="label-sm" style="color: var(--on-surface-variant);">Sulk Corner</span>
-                </div>
-              </div>
-
-              <div class="stage-3d">
-                <div class="risers-grid" aria-hidden="true">
-                  <div class="riser-hype"></div>
-                  <div class="riser-gentle"></div>
-                  <div class="riser-sulk"></div>
-                </div>
-
-                <div class="dancers-grid">
-                  <div id="hype-tier-zone" class="tier-hype"></div>
-                  <div id="gentle-tier-zone" class="tier-gentle"></div>
-                  <div id="sulk-tier-zone" class="tier-sulk"></div>
-                </div>
-              </div>
-            </section>
 
             <!-- Now Playing Card with Cheer / Skip Voting -->
             <article class="card card-strong" aria-label="Now playing">
@@ -522,14 +491,12 @@
                 </svg>
                 <span>Add Playlist</span>
               </button>
-              <button class="btn btn-secondary invite-share-btn" type="button">
+              <button id="open-avatar-btn" class="btn btn-secondary" type="button">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                  <circle cx="9" cy="7" r="4" />
-                  <line x1="19" y1="8" x2="19" y2="14" />
-                  <line x1="22" y1="11" x2="16" y2="11" />
+                  <circle cx="12" cy="8" r="4" />
+                  <path d="M4 20c0-4 3.6-6 8-6s8 2 8 6" />
                 </svg>
-                <span>Invite Friends</span>
+                <span>Customize Avatar</span>
               </button>
             </div>
             <p class="sync-note">Host&apos;s ViMusic app syncs new tracks automatically.</p>
@@ -544,7 +511,7 @@
             <div class="hero-stack">
               <h1 class="display-title">Customize Avatar</h1>
               <p class="body-md">
-                Pick your 3D character and dance floor vibe for the live room.
+                Pick your 3D character — it dances live on the host&apos;s Android Auto screen.
               </p>
             </div>
 
@@ -602,7 +569,7 @@
 
           <footer class="screen-footer">
             <button id="save-avatar-btn" class="btn btn-primary btn-full" type="button">
-              Save &amp; Join Dance Floor
+              Save &amp; Sync Avatar
             </button>
           </footer>
         </section>
@@ -623,6 +590,6 @@
     </main>
 
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-    <script src="/app.js?v=live2" type="module"></script>
+    <script src="/app.js?v=live3" type="module"></script>
   </body>
 </html>

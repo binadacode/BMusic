@@ -60,13 +60,47 @@ data class BlendNowPlayingPayload(
     val upNext: List<BlendUpNextTrackDto> = emptyList()
 )
 
+data class BlendAvatarDto(
+    val headShape: String = "round",
+    val skin: String = "peach",
+    val ears: String = "none",
+    val hairStyle: String = "wavy",
+    val hairColor: String = "ink",
+    val eyes: String = "classic",
+    val mouth: String = "smile",
+    val topStyle: String = "hoodie",
+    val topColor: String = "terracotta",
+    val sleeve: String = "long",
+    val armPose: String = "relaxed",
+    val pantsStyle: String = "joggers",
+    val pantsColor: String = "charcoal",
+    val shoeStyle: String = "sneakers",
+    val shoeColor: String = "white",
+    val vibe: String = "gentle",
+    val pedestal: String = "oat",
+    val prop: String = "none"
+)
+
+data class BlendMemberDto(
+    val clientId: String,
+    val displayName: String,
+    val avatar: BlendAvatarDto,
+    val hasCustomAvatar: Boolean,
+    val isHost: Boolean,
+    val isOnline: Boolean,
+    val currentVote: String?
+)
+
 data class BlendLiveStatusDto(
     val shouldSkipTrackId: String?,
     val cheerCount: Int,
     val skipCount: Int,
     val skipThreshold: Int,
     val onlineCount: Int,
-    val submissionCount: Int
+    val submissionCount: Int,
+    val roomName: String = "Blend",
+    val hostName: String = "Host",
+    val members: List<BlendMemberDto> = emptyList()
 )
 
 object BlendApiClient {
@@ -247,13 +281,38 @@ object BlendApiClient {
             val skipCmd = json.optJSONObject("skipCommand")
             val votesObj = json.optJSONObject("votes")
             val roomObj = json.optJSONObject("room")
+            val membersArr = json.optJSONArray("members") ?: JSONArray()
+            val members = buildList(membersArr.length()) {
+                for (i in 0 until membersArr.length()) {
+                    val m = membersArr.optJSONObject(i) ?: continue
+                    val clientId = m.optString("clientId").trim()
+                    if (clientId.isEmpty()) continue
+                    val avatarObj = m.optJSONObject("avatar")
+                    val hasCustomAvatar = avatarObj != null && avatarObj.length() > 0
+                    val voteRaw = m.optString("currentVote").takeIf { it == "cheer" || it == "skip" }
+                    add(
+                        BlendMemberDto(
+                            clientId = clientId,
+                            displayName = m.optString("displayName", "Guest").trim().ifEmpty { "Guest" },
+                            avatar = parseAvatar(avatarObj),
+                            hasCustomAvatar = hasCustomAvatar,
+                            isHost = m.optBoolean("isHost", false),
+                            isOnline = m.optBoolean("isOnline", true),
+                            currentVote = voteRaw
+                        )
+                    )
+                }
+            }
             BlendLiveStatusDto(
                 shouldSkipTrackId = skipCmd?.optString("trackId")?.takeIf { it.isNotBlank() && it != "null" },
                 cheerCount = votesObj?.optInt("cheerCount", 0) ?: 0,
                 skipCount = votesObj?.optInt("skipCount", 0) ?: 0,
                 skipThreshold = votesObj?.optInt("skipThreshold", 1) ?: 1,
                 onlineCount = json.optInt("onlineCount", 1),
-                submissionCount = roomObj?.optInt("submissionCount", 0) ?: 0
+                submissionCount = roomObj?.optInt("submissionCount", 0) ?: 0,
+                roomName = roomObj?.optString("name", "Blend")?.takeIf { it.isNotBlank() } ?: "Blend",
+                hostName = roomObj?.optString("hostName", "Host")?.takeIf { it.isNotBlank() } ?: "Host",
+                members = members
             )
         }
     }
@@ -299,6 +358,33 @@ object BlendApiClient {
         } finally {
             conn.disconnect()
         }
+    }
+
+    private fun parseAvatar(obj: JSONObject?): BlendAvatarDto {
+        if (obj == null) return BlendAvatarDto()
+        fun str(key: String, default: String): String =
+            obj.optString(key, default).takeIf { it.isNotBlank() && it != "null" } ?: default
+
+        return BlendAvatarDto(
+            headShape = str("headShape", "round"),
+            skin = str("skin", "peach"),
+            ears = str("ears", "none"),
+            hairStyle = str("hairStyle", "wavy"),
+            hairColor = str("hairColor", "ink"),
+            eyes = str("eyes", "classic"),
+            mouth = str("mouth", "smile"),
+            topStyle = str("topStyle", "hoodie"),
+            topColor = str("topColor", "terracotta"),
+            sleeve = str("sleeve", "long"),
+            armPose = str("armPose", "relaxed"),
+            pantsStyle = str("pantsStyle", "joggers"),
+            pantsColor = str("pantsColor", "charcoal"),
+            shoeStyle = str("shoeStyle", "sneakers"),
+            shoeColor = str("shoeColor", "white"),
+            vibe = str("vibe", "gentle"),
+            pedestal = str("pedestal", "oat"),
+            prop = str("prop", "none")
+        )
     }
 
     private fun parseRoom(json: JSONObject, baseUrl: String): BlendRoomDto {

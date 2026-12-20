@@ -40,23 +40,28 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
     private var lastSongs = emptyList<Song>()
 
     private var bound = false
+    private var playerBinder: PlayerService.Binder? = null
 
     override fun onDestroy() {
         if (bound) {
             unbindService(this)
         }
+        playerBinder = null
         super.onDestroy()
     }
 
     override fun onServiceConnected(className: ComponentName, service: IBinder) {
         if (service is PlayerService.Binder) {
             bound = true
+            playerBinder = service
             sessionToken = service.mediaSession.sessionToken
-            service.mediaSession.setCallback(SessionCallback(service.player, service.cache))
+            service.mediaSession.setCallback(SessionCallback(service))
         }
     }
 
-    override fun onServiceDisconnected(name: ComponentName) = Unit
+    override fun onServiceDisconnected(name: ComponentName) {
+        playerBinder = null
+    }
 
     override fun onGetRoot(
         clientPackageName: String,
@@ -82,10 +87,17 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
             result.sendResult(
                 when (parentId) {
                     MediaId.root -> mutableListOf(
+                        blendsBrowserMediaItem,
                         songsBrowserMediaItem,
                         playlistsBrowserMediaItem,
                         albumsBrowserMediaItem
                     )
+
+                    MediaId.blends -> Database
+                        .blendPlaylistPreviews()
+                        .first()
+                        .map { it.asBlendBrowserMediaItem }
+                        .toMutableList()
 
                     MediaId.songs -> Database
                         .songsByPlayTimeDesc()
@@ -135,6 +147,16 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                 .setIconUri(uriFor(R.drawable.shuffle))
                 .build(),
             BrowserMediaItem.FLAG_PLAYABLE
+        )
+
+    private val blendsBrowserMediaItem
+        inline get() = BrowserMediaItem(
+            BrowserMediaDescription.Builder()
+                .setMediaId(MediaId.blends)
+                .setTitle("Blends")
+                .setIconUri(uriFor(R.drawable.sparkles))
+                .build(),
+            BrowserMediaItem.FLAG_BROWSABLE
         )
 
     private val songsBrowserMediaItem
@@ -199,6 +221,17 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
             BrowserMediaItem.FLAG_PLAYABLE
         )
 
+    private val PlaylistPreview.asBlendBrowserMediaItem
+        inline get() = BrowserMediaItem(
+            BrowserMediaDescription.Builder()
+                .setMediaId(MediaId.forBlend(playlist.id))
+                .setTitle(playlist.name)
+                .setSubtitle("3D Dance Floor · $songCount songs")
+                .setIconUri(uriFor(R.drawable.sparkles))
+                .build(),
+            BrowserMediaItem.FLAG_PLAYABLE
+        )
+
     private val PlaylistPreview.asBrowserMediaItem
         inline get() = BrowserMediaItem(
             BrowserMediaDescription.Builder()
@@ -221,24 +254,44 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
             BrowserMediaItem.FLAG_PLAYABLE
         )
 
-    private inner class SessionCallback(private val player: Player, private val cache: Cache) :
+    private inner class SessionCallback(private val binder: PlayerService.Binder) :
         MediaSession.Callback() {
+        private val player: Player get() = binder.player
+        private val cache: Cache get() = binder.cache
+
         override fun onPlay() = player.play()
         override fun onPause() = player.pause()
-        override fun onSkipToPrevious() = player.forceSeekToPrevious()
-        override fun onSkipToNext() = player.forceSeekToNext()
+        override fun onStop() = player.pause()
+        override fun onRewind() = player.seekToDefaultPosition()
+        override fun onSkipToPrevious() {
+            runCatching { player.forceSeekToPrevious() }
+        }
+        override fun onSkipToNext() {
+            runCatching { player.forceSeekToNext() }
+        }
         override fun onSeekTo(pos: Long) = player.seekTo(pos)
-        override fun onSkipToQueueItem(id: Long) = player.seekToDefaultPosition(id.toInt())
+        override fun onSkipToQueueItem(id: Long) {
+            runCatching { player.seekToDefaultPosition(id.toInt()) }
+        }
 
         override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
             val data = mediaId?.split('/') ?: return
             var index = 0
 
             coroutineScope.launch {
+                val selectedPlaylistId = when (data.getOrNull(0)) {
+                    MediaId.blends, MediaId.playlists -> data.getOrNull(1)?.toLongOrNull()
+                    else -> null
+                }
+                val blendRoom = selectedPlaylistId?.let { Database.blendRoomOnce(it) }
+
                 val mediaItems = when (data.getOrNull(0)) {
+                    MediaId.blends -> selectedPlaylistId
+                        ?.let { Database.playlistSongsOnce(it) }
+
                     MediaId.shuffle -> lastSongs
 
-                    MediaId.songs ->  data
+                    MediaId.songs -> data
                         .getOrNull(1)
                         ?.let { songId ->
                             index = lastSongs.indexOfFirst { it.id == songId }
@@ -261,13 +314,11 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                         .map(SongWithContentLength::song)
                         .shuffled()
 
-                    MediaId.playlists -> data
-                        .getOrNull(1)
-                        ?.toLongOrNull()
+                    MediaId.playlists -> selectedPlaylistId
                         ?.let(Database::playlistWithSongs)
                         ?.first()
                         ?.songs
-                        ?.shuffled()
+                        ?.let { if (blendRoom != null) it else it.shuffled() }
 
                     MediaId.albums -> data
                         .getOrNull(1)
@@ -277,8 +328,15 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                     else -> emptyList()
                 }?.map(Song::asMediaItem) ?: return@launch
 
+                if (mediaItems.isEmpty()) return@launch
+
                 withContext(Dispatchers.Main) {
-                    player.forcePlayAtIndex(mediaItems, index.coerceIn(0, mediaItems.size))
+                    player.forcePlayAtIndex(mediaItems, index.coerceIn(0, mediaItems.size - 1))
+                    if (blendRoom != null && !blendRoom.hostSecret.isNullOrBlank()) {
+                        binder.startLiveBlendSession(blendRoom)
+                    } else {
+                        binder.stopLiveBlendSession()
+                    }
                 }
             }
         }
@@ -286,6 +344,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
 
     private object MediaId {
         const val root = "root"
+        const val blends = "blends"
         const val songs = "songs"
         const val playlists = "playlists"
         const val albums = "albums"
@@ -294,6 +353,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
         const val offline = "offline"
         const val shuffle = "shuffle"
 
+        fun forBlend(id: Long) = "blends/$id"
         fun forSong(id: String) = "songs/$id"
         fun forPlaylist(id: Long) = "playlists/$id"
         fun forAlbum(id: String) = "albums/$id"
