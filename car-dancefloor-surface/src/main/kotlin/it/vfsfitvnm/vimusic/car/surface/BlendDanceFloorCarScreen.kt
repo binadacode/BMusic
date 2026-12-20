@@ -12,6 +12,7 @@ import androidx.car.app.SurfaceCallback
 import androidx.car.app.SurfaceContainer
 import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
+import androidx.car.app.model.CarColor
 import androidx.car.app.model.CarIcon
 import androidx.car.app.model.Template
 import androidx.car.app.navigation.model.NavigationTemplate
@@ -101,6 +102,7 @@ class BlendDanceFloorCarScreen(carContext: CarContext) : Screen(carContext), Def
     }
 
     override fun onCreate(owner: LifecycleOwner) {
+        Log.i(TAG, "Car App API level negotiated: ${carContext.carAppApiLevel}")
         startRenderThread()
         runCatching {
             carContext.getCarService(AppManager::class.java).setSurfaceCallback(surfaceCallback)
@@ -147,39 +149,21 @@ class BlendDanceFloorCarScreen(carContext: CarContext) : Screen(carContext), Def
         val isPlaying = latestState.isPlaying
         lastTemplatePlayingState = isPlaying
 
-        val prevAction = Action.Builder()
-            .setIcon(
-                CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ic_car_prev))
-                    .build()
-            )
-            .setOnClickListener {
-                AutoDanceFloorBridge.skipToPrevious()
-            }
-            .build()
+        val prevAction = buildTransportAction(
+            iconRes = R.drawable.ic_car_prev,
+            onClick = { AutoDanceFloorBridge.skipToPrevious() }
+        )
 
-        val playPauseAction = Action.Builder()
-            .setIcon(
-                CarIcon.Builder(
-                    IconCompat.createWithResource(
-                        carContext,
-                        if (isPlaying) R.drawable.ic_car_pause else R.drawable.ic_car_play
-                    )
-                ).build()
-            )
-            .setOnClickListener {
-                AutoDanceFloorBridge.togglePlayPause()
-            }
-            .build()
+        val playPauseAction = buildTransportAction(
+            iconRes = if (isPlaying) R.drawable.ic_car_pause else R.drawable.ic_car_play,
+            title = if (isPlaying) "Pause" else "Play",
+            onClick = { AutoDanceFloorBridge.togglePlayPause() }
+        )
 
-        val nextAction = Action.Builder()
-            .setIcon(
-                CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ic_car_next))
-                    .build()
-            )
-            .setOnClickListener {
-                AutoDanceFloorBridge.skipToNext()
-            }
-            .build()
+        val nextAction = buildTransportAction(
+            iconRes = R.drawable.ic_car_next,
+            onClick = { AutoDanceFloorBridge.skipToNext() }
+        )
 
         val actionStrip = ActionStrip.Builder()
             .addAction(prevAction)
@@ -190,6 +174,30 @@ class BlendDanceFloorCarScreen(carContext: CarContext) : Screen(carContext), Def
         return NavigationTemplate.Builder()
             .setActionStrip(actionStrip)
             .build()
+    }
+
+    private fun buildTransportAction(
+        iconRes: Int,
+        title: String? = null,
+        onClick: () -> Unit
+    ): Action {
+        val icon = CarIcon.Builder(IconCompat.createWithResource(carContext, iconRes))
+            .setTint(CarColor.DEFAULT)
+            .build()
+
+        val builder = Action.Builder()
+            .setIcon(icon)
+            .setOnClickListener(onClick)
+
+        if (!title.isNullOrBlank()) {
+            builder.setTitle(title)
+        }
+
+        if (carContext.carAppApiLevel >= 5) {
+            builder.setFlags(Action.FLAG_IS_PERSISTENT)
+        }
+
+        return builder.build()
     }
 
     private fun startRenderThread() {

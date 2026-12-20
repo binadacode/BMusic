@@ -447,20 +447,38 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                     if (player.shouldBePlaying) {
                         player.pause()
                     } else {
+                        if (player.playbackState == Player.STATE_IDLE) {
+                            player.prepare()
+                        } else if (player.playbackState == Player.STATE_ENDED && player.mediaItemCount > 0) {
+                            player.seekToDefaultPosition(0)
+                        }
                         player.play()
                     }
+                    publishAutoDanceFloorState()
                 }
             }
 
             override fun skipToNext() {
                 handler.post {
-                    runCatching { player.forceSeekToNext() }
+                    if (player.mediaItemCount > 0) {
+                        if (player.playbackState == Player.STATE_IDLE) {
+                            player.prepare()
+                        }
+                        runCatching { player.forceSeekToNext() }
+                        publishAutoDanceFloorState()
+                    }
                 }
             }
 
             override fun skipToPrevious() {
                 handler.post {
-                    runCatching { player.forceSeekToPrevious() }
+                    if (player.mediaItemCount > 0) {
+                        if (player.playbackState == Player.STATE_IDLE) {
+                            player.prepare()
+                        }
+                        runCatching { player.forceSeekToPrevious() }
+                        publishAutoDanceFloorState()
+                    }
                 }
             }
         })
@@ -873,7 +891,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 fallbackHostName = fallbackHostName,
                 trackTitle = trackTitle,
                 trackArtist = trackArtist,
-                isPlaying = player.isPlaying,
+                isPlaying = player.shouldBePlaying,
                 positionMs = positionMs,
                 durationMs = durationMs,
                 albumArt = albumArt
@@ -1180,10 +1198,12 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                     }
                 }
                 val skipTrackId = status.shouldSkipTrackId
+                val effectiveSkipThreshold = BlendDanceFloorRenderer.effectiveSkipThreshold(status)
                 if (
                     snapshot != null &&
                     skipTrackId != null &&
                     skipTrackId == snapshot.trackId &&
+                    status.skipCount >= effectiveSkipThreshold &&
                     lastBlendSkippedTrackId != skipTrackId
                 ) {
                     lastBlendSkippedTrackId = skipTrackId

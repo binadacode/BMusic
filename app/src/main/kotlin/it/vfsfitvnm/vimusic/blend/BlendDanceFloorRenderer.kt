@@ -44,6 +44,13 @@ object BlendDanceFloorRenderer {
         currentVote = member.currentVote
     )
 
+    fun effectiveSkipThreshold(status: BlendLiveStatusDto?): Int {
+        val serverThreshold = (status?.skipThreshold ?: 1).coerceAtLeast(1)
+        val guestCount = status?.members?.count { !it.isHost } ?: 0
+        val floorThreshold = if (guestCount <= 1) 1 else (guestCount / 2) + 1
+        return maxOf(serverThreshold, floorThreshold).coerceAtLeast(1)
+    }
+
     fun toAutoState(
         isLiveBlendActive: Boolean,
         status: BlendLiveStatusDto?,
@@ -66,7 +73,7 @@ object BlendDanceFloorRenderer {
         durationMs = durationMs,
         cheerCount = status?.cheerCount ?: 0,
         skipCount = status?.skipCount ?: 0,
-        skipThreshold = (status?.skipThreshold ?: 1).coerceAtLeast(1),
+        skipThreshold = effectiveSkipThreshold(status),
         onlineCount = status?.onlineCount ?: 1,
         members = status?.members?.map(::toAutoDancer).orEmpty(),
         albumArt = albumArt

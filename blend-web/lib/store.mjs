@@ -465,7 +465,7 @@ const AVATAR_ENUMS = {
   prop: new Set(["none", "headphones", "shades", "star", "mic"]),
 };
 
-const ONLINE_WINDOW_MS = 90_000;
+const ONLINE_WINDOW_MS = 5 * 60_000;
 const HOST_LIVE_WINDOW_MS = 120_000;
 
 export function sanitizeClientId(raw) {
@@ -584,9 +584,9 @@ export function sanitizeNowPlaying(raw) {
   };
 }
 
-function computeSkipThreshold(onlineGuestCount) {
-  if (onlineGuestCount <= 1) return 1;
-  return Math.floor(onlineGuestCount / 2) + 1;
+export function computeSkipThreshold(voterCount) {
+  if (voterCount <= 1) return 1;
+  return Math.floor(voterCount / 2) + 1;
 }
 
 function buildLiveSnapshot(room, submissionMeta, membersRows, voteRows, requestedTrackKey = null) {
@@ -647,8 +647,9 @@ function buildLiveSnapshot(room, submissionMeta, membersRows, voteRows, requeste
     };
   });
 
+  const guestCount = members.filter((m) => !m.isHost).length;
   const onlineGuestCount = members.filter((m) => m.isOnline && !m.isHost).length;
-  const skipThreshold = computeSkipThreshold(onlineGuestCount);
+  const skipThreshold = computeSkipThreshold(Math.max(guestCount, onlineGuestCount));
   const skipCmdTrackId = room.skip_command_track_id ?? room.skipCommandTrackId ?? null;
   const skipCmdAt = room.skip_command_at ?? room.skipCommandAt ?? null;
   const shouldSkip = Boolean(

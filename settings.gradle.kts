@@ -49,7 +49,7 @@ dependencyResolutionManagement {
 
             library("palette", "androidx.palette", "palette").version("1.0.0")
 
-            version("car-app", "1.2.0")
+            version("car-app", "1.3.0-rc01")
             library("car-app", "androidx.car.app", "app").versionRef("car-app")
             library("car-app-projected", "androidx.car.app", "app-projected").versionRef("car-app")
 

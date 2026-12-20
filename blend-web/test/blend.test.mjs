@@ -4,7 +4,17 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 import { parsePlaylistReference, PlaylistResolveError } from "../lib/resolver.mjs";
-import { addSubmission, createRoom, getRoomPublic, replaceSubmission } from "../lib/store.mjs";
+import {
+  addSubmission,
+  computeSkipThreshold,
+  createRoom,
+  getLiveState,
+  getRoomPublic,
+  replaceSubmission,
+  setRoomVote,
+  updateHostPlayback,
+  upsertRoomMember,
+} from "../lib/store.mjs";
 import { DANCE_STYLES, DEFAULT_AVATAR, renderAvatarOptionPreview, renderAvatarRigInner } from "../public/avatar.js";
 import { createServer } from "../server.mjs";
 
@@ -417,4 +427,60 @@ test("renderAvatarOptionPreview renders distinct visual previews for all avatar 
     assert.ok(rigHtml.includes(`class="${cls}"`), `Expected articulated joint group .${cls} in rig`);
   }
   assert.ok(rigHtml.includes('data-arm-pose="wave"'), "Expected data-arm-pose on rig-root");
+});
+
+test("skip threshold requires 2 skip votes when 3 people are on the floor (even if 1 guest is idle)", async () => {
+  assert.equal(computeSkipThreshold(0), 1);
+  assert.equal(computeSkipThreshold(1), 1);
+  assert.equal(computeSkipThreshold(2), 2);
+  assert.equal(computeSkipThreshold(3), 2);
+  assert.equal(computeSkipThreshold(4), 3);
+
+  try {
+    const room = await createRoom({ name: "Car Ride", hostName: "Host" });
+    await upsertRoomMember(room.code, { clientId: "guest_you_01", displayName: "You" });
+    await upsertRoomMember(room.code, { clientId: "guest_test_02", displayName: "Test" });
+
+    // Simulate Test's phone locking for >10 minutes so isOnline becomes false while still on the floor
+    const dbPath = path.resolve(process.cwd(), ".data", "blends.json");
+    const db = JSON.parse(await fs.readFile(dbPath, "utf8"));
+    const staleIso = new Date(Date.now() - 15 * 60_000).toISOString();
+    const testMember = db.members.find((m) => m.client_id === "guest_test_02");
+    assert.ok(testMember);
+    testMember.last_seen_at = staleIso;
+    await fs.writeFile(dbPath, JSON.stringify(db, null, 2), "utf8");
+
+    await updateHostPlayback(room.code, room.hostSecret, {
+      trackId: "trk_3_people",
+      title: "Jana Samjho Na",
+      artists: "Sidhuxprod",
+      isPlaying: true,
+    });
+
+    const initial = await getLiveState(room.code);
+    assert.equal(initial.members.length, 3);
+    assert.equal(initial.votes.skipThreshold, 2);
+
+    // 1st skip vote must NOT trigger skip
+    const afterFirstSkip = await setRoomVote(room.code, {
+      clientId: "guest_you_01",
+      trackKey: "trk_3_people",
+      vote: "skip",
+    });
+    assert.equal(afterFirstSkip.live.votes.skipCount, 1);
+    assert.equal(afterFirstSkip.live.votes.skipThreshold, 2);
+    assert.equal(afterFirstSkip.live.skipCommand, null);
+
+    // 2nd skip vote triggers skip
+    const afterSecondSkip = await setRoomVote(room.code, {
+      clientId: "guest_test_02",
+      trackKey: "trk_3_people",
+      vote: "skip",
+    });
+    assert.equal(afterSecondSkip.live.votes.skipCount, 2);
+    assert.equal(afterSecondSkip.live.votes.skipThreshold, 2);
+    assert.equal(afterSecondSkip.live.skipCommand?.trackId, "trk_3_people");
+  } finally {
+    await fs.rm(path.resolve(process.cwd(), ".data"), { recursive: true, force: true }).catch(() => {});
+  }
 });
