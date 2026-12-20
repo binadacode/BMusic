@@ -9,9 +9,10 @@ import {
   createDeterministicAvatar,
   createRandomAvatar,
   loadSavedAvatar,
+  renderAvatarOptionPreview,
   renderAvatarRigInner,
   saveAvatarConfig,
-} from "./avatar.js?v=live4";
+} from "./avatar.js?v=live5";
 
 const STORAGE_THEME = "vimusic_blend_theme_v2";
 const STORAGE_NAME = "vimusic_blend_contributor_name";
@@ -29,7 +30,6 @@ const ICON_MOON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 const ICON_RADIO_ON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5" fill="currentColor" stroke="none"/></svg>`;
 const ICON_RADIO_OFF = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg>`;
 const ICON_TRASH = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
-const ICON_PLUS = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
 const ICON_SWAP = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`;
 
 let toastTimer = null;
@@ -494,9 +494,9 @@ async function initRoom(code) {
     const mySub = getMySubmission(currentRoom);
     const hasSub = Boolean(mySub);
 
-    // Live Room primary CTA: Add Playlist vs Change Playlist
-    liveAddPlaylistIcon.innerHTML = hasSub ? ICON_SWAP : ICON_PLUS;
-    liveAddPlaylistLabel.textContent = hasSub ? "Change Playlist" : "Add Playlist";
+    // Live Room primary CTA: Change Playlist
+    liveAddPlaylistIcon.innerHTML = ICON_SWAP;
+    liveAddPlaylistLabel.textContent = "Change Playlist";
     liveAddPlaylistBtn.disabled = Boolean(currentRoom.locked);
 
     // Connect screen banner & Continue CTA
@@ -1217,7 +1217,7 @@ async function initRoom(code) {
         <li class="queue-item">
           <div class="queue-meta">
             <span class="queue-title">No guest tracks yet</span>
-            <span class="queue-sub">Tap Add Playlist below to drop the first Spotify or YouTube Music playlist.</span>
+            <span class="queue-sub">Tap Change Playlist below to drop the first Spotify or YouTube Music playlist.</span>
           </div>
         </li>
       `;
@@ -1504,13 +1504,14 @@ async function initRoom(code) {
         : options.length === 5
         ? "choice-grid-5"
         : "choice-grid-4";
+    const fieldCls = `choice-field-${field}`;
     return `
       <div class="ctrl-group">
         <span class="field-label">${escapeHtml(title)}</span>
         <div class="${gridCls}" role="radiogroup" aria-label="${escapeHtml(title)}">
           ${options
             .map(
-              (o) => `<button type="button" role="radio" class="choice-btn" aria-checked="${o.id === currentId}" data-av-field="${field}" data-av-val="${o.id}">${escapeHtml(o.label)}</button>`
+              (o) => `<button type="button" role="radio" class="choice-btn preview-choice-btn ${fieldCls}" aria-checked="${o.id === currentId}" aria-label="${escapeHtml(o.label)}" title="${escapeHtml(o.label)}" data-av-field="${field}" data-av-val="${o.id}">${renderAvatarOptionPreview(avatarDraft, field, o.id, `opt-${field}-${o.id}`)}</button>`
             )
             .join("")}
         </div>
@@ -1526,9 +1527,8 @@ async function initRoom(code) {
         <div class="${gridCls}" role="radiogroup" aria-label="${escapeHtml(title)}">
           ${list
             .map(
-              (c) => `<button type="button" role="radio" class="swatch-btn" aria-checked="${c.id === currentId}" data-av-field="${field}" data-av-val="${c.id}">
-                <span class="swatch-dot" style="background:${c.hex};"></span>
-                <span>${escapeHtml(c.label)}</span>
+              (c) => `<button type="button" role="radio" class="swatch-btn" aria-checked="${c.id === currentId}" aria-label="${escapeHtml(c.label)}" title="${escapeHtml(c.label)}" data-av-field="${field}" data-av-val="${c.id}">
+                <span class="swatch-dot" style="background:radial-gradient(circle at 35% 30%, ${c.hex} 0%, ${c.shadow} 100%);"></span>
               </button>`
             )
             .join("")}

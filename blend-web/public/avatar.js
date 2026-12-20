@@ -155,7 +155,7 @@ export function createRandomAvatar(currentName = "You") {
   };
 }
 
-export function renderAvatarRigInner(avatar, idPrefix = "av") {
+function buildPalette(avatar, idPrefix) {
   const skin = getColor(SKIN_TONES, avatar.skin);
   const hair = getColor(HAIR_COLORS, avatar.hairColor);
   const top = getColor(TOP_COLORS, avatar.topColor);
@@ -193,259 +193,422 @@ export function renderAvatarRigInner(avatar, idPrefix = "av") {
     </defs>
   `;
 
-  let backHair = "";
-  if (avatar.hairStyle === "long") {
-    backHair = `<path d="M40 36 C33 52, 32 78, 38 92 L102 92 C108 78, 107 52, 100 36 Z" fill="url(#${gHair})"/>`;
-  } else if (avatar.hairStyle === "wavy") {
-    backHair = `<path d="M42 34 C36 48, 36 66, 42 74 L98 74 C104 66, 104 48, 98 34 Z" fill="url(#${gHair})"/>`;
-  }
+  return { skin, hair, top, pants, shoe, gSkin, gHair, gTop, gPants, gShoe, defs };
+}
 
-  const legWidth = avatar.pantsStyle === "cargo" ? 18 : avatar.pantsStyle === "slim" ? 13 : 16;
+function buildBackHair(hairStyle, p) {
+  if (hairStyle === "long") {
+    return `<path d="M40 36 C33 52, 32 78, 38 92 L102 92 C108 78, 107 52, 100 36 Z" fill="url(#${p.gHair})"/>`;
+  }
+  if (hairStyle === "wavy") {
+    return `<path d="M42 34 C36 48, 36 66, 42 74 L98 74 C104 66, 104 48, 98 34 Z" fill="url(#${p.gHair})"/>`;
+  }
+  return "";
+}
+
+function buildLegs(pantsStyle, p) {
+  const legWidth = pantsStyle === "cargo" ? 18 : pantsStyle === "slim" ? 13 : 16;
   const legL = 50 + (16 - legWidth) / 2;
   const legR = 74 + (16 - legWidth) / 2;
-  let legsMarkup = "";
-  if (avatar.pantsStyle === "shorts") {
-    legsMarkup = `
-      <rect x="49" y="130" width="18" height="22" rx="7" fill="url(#${gPants})"/>
-      <rect x="73" y="130" width="18" height="22" rx="7" fill="url(#${gPants})"/>
-      <rect x="52" y="148" width="12" height="24" rx="6" fill="url(#${gSkin})"/>
-      <rect x="76" y="148" width="12" height="24" rx="6" fill="url(#${gSkin})"/>
-    `;
-  } else {
-    legsMarkup = `
-      <rect x="${legL}" y="130" width="${legWidth}" height="42" rx="7" fill="url(#${gPants})"/>
-      <rect x="${legR}" y="130" width="${legWidth}" height="42" rx="7" fill="url(#${gPants})"/>
-      ${
-        avatar.pantsStyle === "cargo"
-          ? `<rect x="${legL - 2}" y="144" width="6" height="10" rx="2" fill="${pants.shadow}"/>
-             <rect x="${legR + legWidth - 4}" y="144" width="6" height="10" rx="2" fill="${pants.shadow}"/>`
-          : ""
-      }
+  if (pantsStyle === "shorts") {
+    return `
+      <rect x="49" y="130" width="18" height="22" rx="7" fill="url(#${p.gPants})"/>
+      <rect x="73" y="130" width="18" height="22" rx="7" fill="url(#${p.gPants})"/>
+      <rect x="52" y="148" width="12" height="24" rx="6" fill="url(#${p.gSkin})"/>
+      <rect x="76" y="148" width="12" height="24" rx="6" fill="url(#${p.gSkin})"/>
     `;
   }
+  return `
+    <rect x="${legL}" y="130" width="${legWidth}" height="42" rx="7" fill="url(#${p.gPants})"/>
+    <rect x="${legR}" y="130" width="${legWidth}" height="42" rx="7" fill="url(#${p.gPants})"/>
+    ${
+      pantsStyle === "cargo"
+        ? `<rect x="${legL - 2}" y="144" width="6" height="10" rx="2" fill="${p.pants.shadow}"/>
+           <rect x="${legR + legWidth - 4}" y="144" width="6" height="10" rx="2" fill="${p.pants.shadow}"/>`
+        : ""
+    }
+  `;
+}
 
-  let shoesMarkup = "";
-  if (avatar.shoeStyle === "boots") {
-    shoesMarkup = `
-      <rect x="46" y="164" width="22" height="18" rx="6" fill="url(#${gShoe})"/>
-      <rect x="72" y="164" width="22" height="18" rx="6" fill="url(#${gShoe})"/>
+function buildShoes(shoeStyle, p) {
+  if (shoeStyle === "boots") {
+    return `
+      <rect x="46" y="164" width="22" height="18" rx="6" fill="url(#${p.gShoe})"/>
+      <rect x="72" y="164" width="22" height="18" rx="6" fill="url(#${p.gShoe})"/>
       <rect x="45" y="178" width="24" height="5" rx="2.5" fill="#1C1C19"/>
       <rect x="71" y="178" width="24" height="5" rx="2.5" fill="#1C1C19"/>
     `;
-  } else if (avatar.shoeStyle === "hightops") {
-    shoesMarkup = `
-      <rect x="47" y="165" width="21" height="16" rx="6" fill="url(#${gShoe})"/>
-      <rect x="72" y="165" width="21" height="16" rx="6" fill="url(#${gShoe})"/>
+  }
+  if (shoeStyle === "hightops") {
+    return `
+      <rect x="47" y="165" width="21" height="16" rx="6" fill="url(#${p.gShoe})"/>
+      <rect x="72" y="165" width="21" height="16" rx="6" fill="url(#${p.gShoe})"/>
       <rect x="46" y="177" width="23" height="5" rx="2.5" fill="#F6F3EE"/>
       <rect x="71" y="177" width="23" height="5" rx="2.5" fill="#F6F3EE"/>
     `;
-  } else if (avatar.shoeStyle === "slides") {
-    shoesMarkup = `
-      <rect x="48" y="169" width="18" height="11" rx="5" fill="url(#${gSkin})"/>
-      <rect x="74" y="169" width="18" height="11" rx="5" fill="url(#${gSkin})"/>
-      <rect x="46" y="171" width="22" height="7" rx="3.5" fill="url(#${gShoe})"/>
-      <rect x="72" y="171" width="22" height="7" rx="3.5" fill="url(#${gShoe})"/>
-    `;
-  } else {
-    shoesMarkup = `
-      <rect x="46" y="169" width="22" height="13" rx="6" fill="url(#${gShoe})"/>
-      <rect x="72" y="169" width="22" height="13" rx="6" fill="url(#${gShoe})"/>
-      <rect x="45" y="178" width="24" height="4" rx="2" fill="#E5E2DD"/>
-      <rect x="71" y="178" width="24" height="4" rx="2" fill="#E5E2DD"/>
+  }
+  if (shoeStyle === "slides") {
+    return `
+      <rect x="48" y="169" width="18" height="11" rx="5" fill="url(#${p.gSkin})"/>
+      <rect x="74" y="169" width="18" height="11" rx="5" fill="url(#${p.gSkin})"/>
+      <rect x="46" y="171" width="22" height="7" rx="3.5" fill="url(#${p.gShoe})"/>
+      <rect x="72" y="171" width="22" height="7" rx="3.5" fill="url(#${p.gShoe})"/>
     `;
   }
+  return `
+    <rect x="46" y="169" width="22" height="13" rx="6" fill="url(#${p.gShoe})"/>
+    <rect x="72" y="169" width="22" height="13" rx="6" fill="url(#${p.gShoe})"/>
+    <rect x="45" y="178" width="24" height="4" rx="2" fill="#E5E2DD"/>
+    <rect x="71" y="178" width="24" height="4" rx="2" fill="#E5E2DD"/>
+  `;
+}
 
-  const sleeveFill = avatar.sleeve === "long" ? `url(#${gTop})` : `url(#${gSkin})`;
+function buildArms(armPose, sleeve, p) {
+  const sleeveFill = sleeve === "long" ? `url(#${p.gTop})` : `url(#${p.gSkin})`;
   const cuffMarkup = (x, y, rot) =>
-    avatar.sleeve === "short"
-      ? `<rect x="${x - 1}" y="${y - 2}" width="16" height="16" rx="7" fill="url(#${gTop})" transform="rotate(${rot} ${x + 7} ${y + 6})"/>`
-      : avatar.sleeve === "rolled"
-      ? `<rect x="${x - 1}" y="${y - 2}" width="16" height="24" rx="7" fill="url(#${gTop})" transform="rotate(${rot} ${x + 7} ${y + 6})"/>`
+    sleeve === "short"
+      ? `<rect x="${x - 1}" y="${y - 2}" width="16" height="16" rx="7" fill="url(#${p.gTop})" transform="rotate(${rot} ${x + 7} ${y + 6})"/>`
+      : sleeve === "rolled"
+      ? `<rect x="${x - 1}" y="${y - 2}" width="16" height="24" rx="7" fill="url(#${p.gTop})" transform="rotate(${rot} ${x + 7} ${y + 6})"/>`
       : "";
 
-  let armsMarkup = "";
-  if (avatar.armPose === "wave") {
-    armsMarkup = `
+  if (armPose === "wave") {
+    return `
       <g>
         <rect x="31" y="84" width="14" height="42" rx="7" fill="${sleeveFill}" transform="rotate(14 38 90)"/>
         ${cuffMarkup(31, 84, 14)}
-        <circle cx="31" cy="126" r="7" fill="url(#${gSkin})"/>
+        <circle cx="31" cy="126" r="7" fill="url(#${p.gSkin})"/>
         <rect x="97" y="48" width="14" height="42" rx="7" fill="${sleeveFill}" transform="rotate(28 104 84)"/>
         ${cuffMarkup(97, 74, 28)}
-        <circle cx="115" cy="50" r="7" fill="url(#${gSkin})"/>
-      </g>
-    `;
-  } else if (avatar.armPose === "hype") {
-    armsMarkup = `
-      <g>
-        <rect x="28" y="48" width="14" height="42" rx="7" fill="${sleeveFill}" transform="rotate(-28 35 84)"/>
-        ${cuffMarkup(28, 74, -28)}
-        <circle cx="24" cy="50" r="7" fill="url(#${gSkin})"/>
-        <rect x="98" y="48" width="14" height="42" rx="7" fill="${sleeveFill}" transform="rotate(28 105 84)"/>
-        ${cuffMarkup(98, 74, 28)}
-        <circle cx="116" cy="50" r="7" fill="url(#${gSkin})"/>
-      </g>
-    `;
-  } else if (avatar.armPose === "hips") {
-    armsMarkup = `
-      <g>
-        <path d="M44 86 C26 92, 26 112, 46 118" fill="none" stroke="${avatar.sleeve === "long" ? top.hex : skin.hex}" stroke-width="13" stroke-linecap="round"/>
-        <path d="M96 86 C114 92, 114 112, 94 118" fill="none" stroke="${avatar.sleeve === "long" ? top.hex : skin.hex}" stroke-width="13" stroke-linecap="round"/>
-        <circle cx="46" cy="118" r="6.5" fill="url(#${gSkin})"/>
-        <circle cx="94" cy="118" r="6.5" fill="url(#${gSkin})"/>
-      </g>
-    `;
-  } else {
-    armsMarkup = `
-      <g>
-        <rect x="31" y="84" width="14" height="42" rx="7" fill="${sleeveFill}" transform="rotate(12 38 90)"/>
-        ${cuffMarkup(31, 84, 12)}
-        <circle cx="32" cy="126" r="7" fill="url(#${gSkin})"/>
-        <rect x="95" y="84" width="14" height="42" rx="7" fill="${sleeveFill}" transform="rotate(-12 102 90)"/>
-        ${cuffMarkup(95, 84, -12)}
-        <circle cx="108" cy="126" r="7" fill="url(#${gSkin})"/>
+        <circle cx="115" cy="50" r="7" fill="url(#${p.gSkin})"/>
       </g>
     `;
   }
+  if (armPose === "hype") {
+    return `
+      <g>
+        <rect x="28" y="48" width="14" height="42" rx="7" fill="${sleeveFill}" transform="rotate(-28 35 84)"/>
+        ${cuffMarkup(28, 74, -28)}
+        <circle cx="24" cy="50" r="7" fill="url(#${p.gSkin})"/>
+        <rect x="98" y="48" width="14" height="42" rx="7" fill="${sleeveFill}" transform="rotate(28 105 84)"/>
+        ${cuffMarkup(98, 74, 28)}
+        <circle cx="116" cy="50" r="7" fill="url(#${p.gSkin})"/>
+      </g>
+    `;
+  }
+  if (armPose === "hips") {
+    return `
+      <g>
+        <path d="M44 86 C26 92, 26 112, 46 118" fill="none" stroke="${sleeve === "long" ? p.top.hex : p.skin.hex}" stroke-width="13" stroke-linecap="round"/>
+        <path d="M96 86 C114 92, 114 112, 94 118" fill="none" stroke="${sleeve === "long" ? p.top.hex : p.skin.hex}" stroke-width="13" stroke-linecap="round"/>
+        <circle cx="46" cy="118" r="6.5" fill="url(#${p.gSkin})"/>
+        <circle cx="94" cy="118" r="6.5" fill="url(#${p.gSkin})"/>
+      </g>
+    `;
+  }
+  return `
+    <g>
+      <rect x="31" y="84" width="14" height="42" rx="7" fill="${sleeveFill}" transform="rotate(12 38 90)"/>
+      ${cuffMarkup(31, 84, 12)}
+      <circle cx="32" cy="126" r="7" fill="url(#${p.gSkin})"/>
+      <rect x="95" y="84" width="14" height="42" rx="7" fill="${sleeveFill}" transform="rotate(-12 102 90)"/>
+      ${cuffMarkup(95, 84, -12)}
+      <circle cx="108" cy="126" r="7" fill="url(#${p.gSkin})"/>
+    </g>
+  `;
+}
 
+function buildTorso(topStyle, p) {
   let torsoExtra = "";
-  if (avatar.topStyle === "hoodie") {
+  if (topStyle === "hoodie") {
     torsoExtra = `
-      <path d="M53 82 Q70 92 87 82" fill="none" stroke="${top.shadow}" stroke-width="4" stroke-linecap="round"/>
-      <rect x="53" y="110" width="34" height="16" rx="6" fill="${top.shadow}" opacity="0.45"/>
+      <path d="M53 82 Q70 92 87 82" fill="none" stroke="${p.top.shadow}" stroke-width="4" stroke-linecap="round"/>
+      <rect x="53" y="110" width="34" height="16" rx="6" fill="${p.top.shadow}" opacity="0.45"/>
       <line x1="63" y1="88" x2="63" y2="100" stroke="#F6F3EE" stroke-width="2" stroke-linecap="round"/>
       <line x1="77" y1="88" x2="77" y2="100" stroke="#F6F3EE" stroke-width="2" stroke-linecap="round"/>
     `;
-  } else if (avatar.topStyle === "jacket") {
+  } else if (topStyle === "jacket") {
     torsoExtra = `
       <rect x="61" y="80" width="18" height="54" rx="4" fill="#F6F3EE"/>
-      <line x1="61" y1="82" x2="61" y2="134" stroke="${top.shadow}" stroke-width="2.5"/>
-      <line x1="79" y1="82" x2="79" y2="134" stroke="${top.shadow}" stroke-width="2.5"/>
+      <line x1="61" y1="82" x2="61" y2="134" stroke="${p.top.shadow}" stroke-width="2.5"/>
+      <line x1="79" y1="82" x2="79" y2="134" stroke="${p.top.shadow}" stroke-width="2.5"/>
     `;
-  } else if (avatar.topStyle === "striped") {
+  } else if (topStyle === "striped") {
     torsoExtra = `
       <rect x="44" y="94" width="52" height="6" rx="2" fill="#F6F3EE" opacity="0.85"/>
       <rect x="44" y="108" width="52" height="6" rx="2" fill="#F6F3EE" opacity="0.85"/>
       <rect x="44" y="122" width="52" height="6" rx="2" fill="#F6F3EE" opacity="0.85"/>
     `;
   }
-  const torsoMarkup = `
-    <rect x="44" y="79" width="52" height="56" rx="18" fill="url(#${gTop})"/>
+  return `
+    <rect x="44" y="79" width="52" height="56" rx="18" fill="url(#${p.gTop})"/>
     ${torsoExtra}
   `;
+}
 
-  const headRx = avatar.headShape === "chubby" ? 28 : avatar.headShape === "oval" ? 22 : 25;
-  const headRy = avatar.headShape === "oval" ? 28 : 25;
-  const headRectRx = avatar.headShape === "square" ? 14 : headRx;
+function buildEarrings(ears) {
+  if (ears === "hoops") {
+    return `<circle cx="43" cy="61" r="3.5" fill="none" stroke="#E0A100" stroke-width="1.8"/><circle cx="97" cy="61" r="3.5" fill="none" stroke="#E0A100" stroke-width="1.8"/>`;
+  }
+  if (ears === "studs") {
+    return `<circle cx="43" cy="58" r="2.1" fill="#E8DED3" stroke="rgba(28,28,25,0.22)" stroke-width="0.5"/><circle cx="97" cy="58" r="2.1" fill="#E8DED3" stroke="rgba(28,28,25,0.22)" stroke-width="0.5"/>`;
+  }
+  return "";
+}
 
-  const earringsMarkup =
-    avatar.ears === "hoops"
-      ? `<circle cx="43" cy="61" r="3.5" fill="none" stroke="#E0A100" stroke-width="1.8"/><circle cx="97" cy="61" r="3.5" fill="none" stroke="#E0A100" stroke-width="1.8"/>`
-      : avatar.ears === "studs"
-      ? `<circle cx="43" cy="58" r="2" fill="#E8DED3"/><circle cx="97" cy="58" r="2" fill="#E8DED3"/>`
-      : "";
-
-  let eyesMarkup = `
+function buildEyes(eyes) {
+  const classic = `
     <ellipse cx="60" cy="49" rx="2.6" ry="3.4" fill="#1C1C19"/>
     <ellipse cx="80" cy="49" rx="2.6" ry="3.4" fill="#1C1C19"/>
     <circle cx="59" cy="47.8" r="0.9" fill="#FFFFFF"/>
     <circle cx="79" cy="47.8" r="0.9" fill="#FFFFFF"/>
   `;
-  if (avatar.eyes === "happy") {
-    eyesMarkup = `
+  if (eyes === "happy") {
+    return `
       <path d="M56 50 Q60 45 64 50" fill="none" stroke="#1C1C19" stroke-width="2.4" stroke-linecap="round"/>
       <path d="M76 50 Q80 45 84 50" fill="none" stroke="#1C1C19" stroke-width="2.4" stroke-linecap="round"/>
     `;
-  } else if (avatar.eyes === "wink") {
-    eyesMarkup = `
+  }
+  if (eyes === "wink") {
+    return `
       <ellipse cx="60" cy="49" rx="2.6" ry="3.4" fill="#1C1C19"/>
       <circle cx="59" cy="47.8" r="0.9" fill="#FFFFFF"/>
       <path d="M76 50 Q80 46 84 50" fill="none" stroke="#1C1C19" stroke-width="2.4" stroke-linecap="round"/>
     `;
-  } else if (avatar.eyes === "shades") {
-    eyesMarkup = `
+  }
+  if (eyes === "shades") {
+    return `
       <rect x="51" y="44" width="16" height="10" rx="3" fill="#1C1C19"/>
       <rect x="73" y="44" width="16" height="10" rx="3" fill="#1C1C19"/>
       <line x1="67" y1="48" x2="73" y2="48" stroke="#1C1C19" stroke-width="2.2"/>
       <line x1="54" y1="47" x2="58" y2="47" stroke="#FFFFFF" stroke-width="1.2" opacity="0.5" stroke-linecap="round"/>
       <line x1="76" y1="47" x2="80" y2="47" stroke="#FFFFFF" stroke-width="1.2" opacity="0.5" stroke-linecap="round"/>
     `;
-  } else if (avatar.eyes === "glasses") {
-    eyesMarkup += `
+  }
+  if (eyes === "glasses") {
+    return (
+      classic +
+      `
       <circle cx="60" cy="49" r="7.5" fill="none" stroke="#1C1C19" stroke-width="2"/>
       <circle cx="80" cy="49" r="7.5" fill="none" stroke="#1C1C19" stroke-width="2"/>
       <line x1="67.5" y1="49" x2="72.5" y2="49" stroke="#1C1C19" stroke-width="2"/>
-    `;
+    `
+    );
   }
+  return classic;
+}
 
-  let mouthMarkup = `<path d="M63 63 Q70 68 77 63" fill="none" stroke="#6B3B24" stroke-width="2.2" stroke-linecap="round"/>`;
-  if (avatar.mouth === "grin") {
-    mouthMarkup = `<path d="M62 62 Q70 70 78 62 Z" fill="#FFFFFF" stroke="#6B3B24" stroke-width="1.8" stroke-linejoin="round"/>`;
-  } else if (avatar.mouth === "smirk") {
-    mouthMarkup = `<path d="M64 64 Q72 65 78 61" fill="none" stroke="#6B3B24" stroke-width="2.2" stroke-linecap="round"/>`;
-  } else if (avatar.mouth === "oface") {
-    mouthMarkup = `<ellipse cx="70" cy="65" rx="3.5" ry="4.5" fill="#6B3B24"/>`;
-  } else if (avatar.mouth === "beard") {
-    mouthMarkup = `
-      <path d="M48 56 C48 76, 92 76, 92 56 C86 64, 54 64, 48 56 Z" fill="url(#${gHair})" opacity="0.9"/>
+function buildMouth(mouth, p) {
+  if (mouth === "grin") {
+    return `<path d="M62 62 Q70 70 78 62 Z" fill="#FFFFFF" stroke="#6B3B24" stroke-width="1.8" stroke-linejoin="round"/>`;
+  }
+  if (mouth === "smirk") {
+    return `<path d="M64 64 Q72 65 78 61" fill="none" stroke="#6B3B24" stroke-width="2.2" stroke-linecap="round"/>`;
+  }
+  if (mouth === "oface") {
+    return `<ellipse cx="70" cy="65" rx="3.5" ry="4.5" fill="#6B3B24"/>`;
+  }
+  if (mouth === "beard") {
+    return `
+      <path d="M48 56 C48 76, 92 76, 92 56 C86 64, 54 64, 48 56 Z" fill="url(#${p.gHair})" opacity="0.9"/>
       <path d="M64 63 Q70 67 76 63" fill="none" stroke="#FCE0CE" stroke-width="2" stroke-linecap="round"/>
     `;
   }
+  return `<path d="M63 63 Q70 68 77 63" fill="none" stroke="#6B3B24" stroke-width="2.2" stroke-linecap="round"/>`;
+}
 
-  let frontHair = "";
-  if (avatar.hairStyle === "wavy") {
-    frontHair = `<path d="M43 44 C42 15, 98 15, 97 44 C89 32, 75 34, 70 29 C64 35, 51 32, 43 44 Z" fill="url(#${gHair})"/>`;
-  } else if (avatar.hairStyle === "long") {
-    frontHair = `<path d="M42 46 C41 14, 99 14, 98 46 C89 34, 76 35, 70 28 C64 35, 51 34, 42 46 Z" fill="url(#${gHair})"/>`;
-  } else if (avatar.hairStyle === "bun") {
-    frontHair = `
-      <circle cx="70" cy="15" r="11" fill="url(#${gHair})"/>
-      <path d="M44 43 C44 16, 96 16, 96 43 C87 33, 53 33, 44 43 Z" fill="url(#${gHair})"/>
-    `;
-  } else if (avatar.hairStyle === "curly") {
-    frontHair = `
-      <circle cx="52" cy="26" r="9" fill="url(#${gHair})"/>
-      <circle cx="63" cy="20" r="10" fill="url(#${gHair})"/>
-      <circle cx="77" cy="20" r="10" fill="url(#${gHair})"/>
-      <circle cx="88" cy="26" r="9" fill="url(#${gHair})"/>
-      <circle cx="46" cy="35" r="7" fill="url(#${gHair})"/>
-      <circle cx="94" cy="35" r="7" fill="url(#${gHair})"/>
-    `;
-  } else if (avatar.hairStyle === "spiky") {
-    frontHair = `<path d="M45 38 L51 17 L61 25 L70 12 L79 25 L89 17 L95 38 C85 31, 55 31, 45 38 Z" fill="url(#${gHair})"/>`;
-  } else if (avatar.hairStyle === "beanie") {
-    frontHair = `
-      <path d="M43 38 C44 14, 96 14, 97 38 Z" fill="url(#${gHair})"/>
-      <rect x="41" y="31" width="58" height="9" rx="4.5" fill="${hair.shadow}"/>
-    `;
-  } else if (avatar.hairStyle === "cap") {
-    frontHair = `
-      <path d="M44 36 C45 15, 95 15, 96 36 Z" fill="url(#${gHair})"/>
-      <path d="M42 34 L103 34 C106 34, 106 39, 96 39 L42 38 Z" fill="${hair.shadow}"/>
+function buildFrontHair(hairStyle, p) {
+  if (hairStyle === "wavy") {
+    return `<path d="M43 44 C42 15, 98 15, 97 44 C89 32, 75 34, 70 29 C64 35, 51 32, 43 44 Z" fill="url(#${p.gHair})"/>`;
+  }
+  if (hairStyle === "long") {
+    return `<path d="M42 46 C41 14, 99 14, 98 46 C89 34, 76 35, 70 28 C64 35, 51 34, 42 46 Z" fill="url(#${p.gHair})"/>`;
+  }
+  if (hairStyle === "bun") {
+    return `
+      <circle cx="70" cy="15" r="11" fill="url(#${p.gHair})"/>
+      <path d="M44 43 C44 16, 96 16, 96 43 C87 33, 53 33, 44 43 Z" fill="url(#${p.gHair})"/>
     `;
   }
+  if (hairStyle === "curly") {
+    return `
+      <circle cx="52" cy="26" r="9" fill="url(#${p.gHair})"/>
+      <circle cx="63" cy="20" r="10" fill="url(#${p.gHair})"/>
+      <circle cx="77" cy="20" r="10" fill="url(#${p.gHair})"/>
+      <circle cx="88" cy="26" r="9" fill="url(#${p.gHair})"/>
+      <circle cx="46" cy="35" r="7" fill="url(#${p.gHair})"/>
+      <circle cx="94" cy="35" r="7" fill="url(#${p.gHair})"/>
+    `;
+  }
+  if (hairStyle === "spiky") {
+    return `<path d="M45 38 L51 17 L61 25 L70 12 L79 25 L89 17 L95 38 C85 31, 55 31, 45 38 Z" fill="url(#${p.gHair})"/>`;
+  }
+  if (hairStyle === "beanie") {
+    return `
+      <path d="M43 38 C44 14, 96 14, 97 38 Z" fill="url(#${p.gHair})"/>
+      <rect x="41" y="31" width="58" height="9" rx="4.5" fill="${p.hair.shadow}"/>
+    `;
+  }
+  if (hairStyle === "cap") {
+    return `
+      <path d="M44 36 C45 15, 95 15, 96 36 Z" fill="url(#${p.gHair})"/>
+      <path d="M42 34 L103 34 C106 34, 106 39, 96 39 L42 38 Z" fill="${p.hair.shadow}"/>
+    `;
+  }
+  return "";
+}
 
-  const headGroup = `
-    <g class="rig-head">
-      <rect x="63" y="68" width="14" height="14" rx="5" fill="${skin.shadow}"/>
-      <circle cx="44" cy="52" r="6" fill="url(#${gSkin})"/>
-      <circle cx="96" cy="52" r="6" fill="url(#${gSkin})"/>
-      ${earringsMarkup}
-      <rect x="${70 - headRx}" y="${50 - headRy}" width="${headRx * 2}" height="${headRy * 2}" rx="${headRectRx}" fill="url(#${gSkin})"/>
+function buildHeadGroup(avatar, p, { animated = true, includeHair = true } = {}) {
+  const headRx = avatar.headShape === "chubby" ? 28 : avatar.headShape === "oval" ? 22 : 25;
+  const headRy = avatar.headShape === "oval" ? 28 : 25;
+  const headRectRx = avatar.headShape === "square" ? 14 : headRx;
+  const cls = animated ? ' class="rig-head"' : "";
+
+  return `
+    <g${cls}>
+      <rect x="63" y="68" width="14" height="14" rx="5" fill="${p.skin.shadow}"/>
+      <circle cx="44" cy="52" r="6" fill="url(#${p.gSkin})"/>
+      <circle cx="96" cy="52" r="6" fill="url(#${p.gSkin})"/>
+      ${buildEarrings(avatar.ears)}
+      <rect x="${70 - headRx}" y="${50 - headRy}" width="${headRx * 2}" height="${headRy * 2}" rx="${headRectRx}" fill="url(#${p.gSkin})"/>
       <ellipse cx="53" cy="57" rx="4" ry="2.2" fill="#E67A6B" opacity="0.3"/>
       <ellipse cx="87" cy="57" rx="4" ry="2.2" fill="#E67A6B" opacity="0.3"/>
       <line x1="56" y1="42" x2="64" y2="41.5" stroke="#3E2A20" stroke-width="2.4" stroke-linecap="round"/>
       <line x1="76" y1="41.5" x2="84" y2="42" stroke="#3E2A20" stroke-width="2.4" stroke-linecap="round"/>
-      ${eyesMarkup}
-      <ellipse cx="70" cy="55" rx="3" ry="2.4" fill="${skin.shadow}"/>
-      ${mouthMarkup}
-      ${frontHair}
+      ${buildEyes(avatar.eyes)}
+      <ellipse cx="70" cy="55" rx="3" ry="2.4" fill="${p.skin.shadow}"/>
+      ${buildMouth(avatar.mouth, p)}
+      ${includeHair ? buildFrontHair(avatar.hairStyle, p) : ""}
     </g>
   `;
+}
 
-  return defs + backHair + legsMarkup + shoesMarkup + torsoMarkup + armsMarkup + headGroup;
+export function renderAvatarRigInner(avatar, idPrefix = "av") {
+  const p = buildPalette(avatar, idPrefix);
+  return (
+    p.defs +
+    buildBackHair(avatar.hairStyle, p) +
+    buildLegs(avatar.pantsStyle, p) +
+    buildShoes(avatar.shoeStyle, p) +
+    buildTorso(avatar.topStyle, p) +
+    buildArms(avatar.armPose, avatar.sleeve, p) +
+    buildHeadGroup(avatar, p)
+  );
 }
 
 export function renderAvatarSvg(avatar, idPrefix = "av", className = "avatar-svg") {
   return `<svg viewBox="0 0 140 200" class="${className}" role="img" aria-label="${String(avatar.name || "Guest").replace(/"/g, "&quot;")}">${renderAvatarRigInner(avatar, idPrefix)}</svg>`;
+}
+
+export function renderAvatarOptionPreview(baseAvatar, field, value, idPrefix = "opt") {
+  const merged = { ...DEFAULT_AVATAR, ...baseAvatar, [field]: value };
+
+  if (field === "vibe") {
+    const animClass =
+      value === "cheer"
+        ? "avatar-3d-hype"
+        : value === "skip"
+        ? "avatar-3d-sulk"
+        : "avatar-3d-gentle";
+    const pedClass =
+      value === "cheer"
+        ? "pedestal-hype"
+        : value === "skip"
+        ? "pedestal-sulk"
+        : "pedestal-gentle";
+    return `
+      <span class="opt-vibe-stage" aria-hidden="true">
+        <span class="opt-vibe-pedestal ${pedClass}"></span>
+        <span class="opt-vibe-rig ${animClass}">
+          <svg viewBox="10 4 120 184" class="opt-preview-svg">${renderAvatarRigInner(merged, idPrefix)}</svg>
+        </span>
+      </span>
+    `;
+  }
+
+  if (field === "pedestal") {
+    const pedMap = {
+      oat: "pedestal-gentle",
+      terracotta: "pedestal-hype",
+      cobalt: "pedestal-cobalt",
+      obsidian: "pedestal-obsidian",
+    };
+    const pedClass = pedMap[value] || "pedestal-gentle";
+    return `
+      <span class="opt-pedestal-stage" aria-hidden="true">
+        <span class="opt-pedestal-block ${pedClass}"></span>
+      </span>
+    `;
+  }
+
+  if (field === "prop") {
+    const propInfo = PROPS_MAP[value];
+    if (!propInfo) {
+      return `
+        <span class="opt-prop-badge is-none" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg>
+        </span>
+      `;
+    }
+    return `
+      <span class="opt-prop-badge" aria-hidden="true">
+        <svg viewBox="0 0 24 24">${propInfo.svg}</svg>
+      </span>
+    `;
+  }
+
+  const p = buildPalette(merged, idPrefix);
+
+  if (field === "headShape") {
+    const cleanHead = {
+      ...merged,
+      ears: "none",
+      hairStyle: "bald",
+      mouth: merged.mouth === "beard" ? "smile" : merged.mouth,
+    };
+    return `<svg viewBox="34 15 72 72" class="opt-preview-svg" aria-hidden="true">${p.defs}${buildHeadGroup(cleanHead, p, { animated: false, includeHair: false })}</svg>`;
+  }
+
+  if (field === "ears") {
+    const earAvatar = { ...merged, headShape: "round", hairStyle: "bald" };
+    return `<svg viewBox="70 34 38 36" class="opt-preview-svg is-cropped" aria-hidden="true">${p.defs}${buildHeadGroup(earAvatar, p, { animated: false, includeHair: false })}</svg>`;
+  }
+
+  if (field === "hairStyle") {
+    return `<svg viewBox="26 2 88 94" class="opt-preview-svg" aria-hidden="true">${p.defs}${buildBackHair(merged.hairStyle, p)}${buildHeadGroup(merged, p, { animated: false, includeHair: true })}</svg>`;
+  }
+
+  if (field === "eyes") {
+    const eyesAvatar = { ...merged, hairStyle: "bald", mouth: "smile" };
+    return `<svg viewBox="36 28 68 42" class="opt-preview-svg is-cropped" aria-hidden="true">${p.defs}${buildHeadGroup(eyesAvatar, p, { animated: false, includeHair: false })}</svg>`;
+  }
+
+  if (field === "mouth") {
+    const mouthAvatar = { ...merged, hairStyle: "bald" };
+    return `<svg viewBox="36 42 68 42" class="opt-preview-svg is-cropped" aria-hidden="true">${p.defs}${buildHeadGroup(mouthAvatar, p, { animated: false, includeHair: false })}</svg>`;
+  }
+
+  if (field === "topStyle") {
+    const neck = `<rect x="63" y="68" width="14" height="14" rx="5" fill="${p.skin.shadow}"/>`;
+    return `<svg viewBox="22 72 96 68" class="opt-preview-svg is-cropped" aria-hidden="true">${p.defs}${neck}${buildLegs(merged.pantsStyle, p)}${buildTorso(merged.topStyle, p)}${buildArms("relaxed", merged.sleeve, p)}</svg>`;
+  }
+
+  if (field === "sleeve") {
+    const neck = `<rect x="63" y="68" width="14" height="14" rx="5" fill="${p.skin.shadow}"/>`;
+    return `<svg viewBox="18 75 104 64" class="opt-preview-svg is-cropped" aria-hidden="true">${p.defs}${neck}${buildTorso(merged.topStyle, p)}${buildArms("relaxed", merged.sleeve, p)}</svg>`;
+  }
+
+  if (field === "armPose") {
+    return `<svg viewBox="8 8 124 132" class="opt-preview-svg is-cropped" aria-hidden="true">${p.defs}${buildBackHair(merged.hairStyle, p)}${buildTorso(merged.topStyle, p)}${buildArms(merged.armPose, merged.sleeve, p)}${buildHeadGroup(merged, p, { animated: false, includeHair: true })}</svg>`;
+  }
+
+  if (field === "pantsStyle") {
+    return `<svg viewBox="32 120 76 66" class="opt-preview-svg is-cropped" aria-hidden="true">${p.defs}${buildLegs(merged.pantsStyle, p)}${buildShoes(merged.shoeStyle, p)}${buildTorso(merged.topStyle, p)}</svg>`;
+  }
+
+  if (field === "shoeStyle") {
+    return `<svg viewBox="38 152 64 34" class="opt-preview-svg is-cropped" aria-hidden="true">${p.defs}${buildLegs(merged.pantsStyle, p)}${buildShoes(merged.shoeStyle, p)}</svg>`;
+  }
+
+  return `<svg viewBox="0 0 140 200" class="opt-preview-svg" aria-hidden="true">${renderAvatarRigInner(merged, idPrefix)}</svg>`;
 }

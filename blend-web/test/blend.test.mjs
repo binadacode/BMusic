@@ -5,6 +5,7 @@ import path from "node:path";
 
 import { parsePlaylistReference, PlaylistResolveError } from "../lib/resolver.mjs";
 import { addSubmission, createRoom, getRoomPublic, replaceSubmission } from "../lib/store.mjs";
+import { DEFAULT_AVATAR, renderAvatarOptionPreview } from "../public/avatar.js";
 import { createServer } from "../server.mjs";
 
 test("parsePlaylistReference parses Spotify URLs and URIs", async () => {
@@ -347,4 +348,54 @@ test("1 playlist max per guest with Change Playlist replacement", async () => {
   } finally {
     await fs.rm(path.resolve(process.cwd(), ".data"), { recursive: true, force: true }).catch(() => {});
   }
+});
+
+test("renderAvatarOptionPreview renders distinct visual previews for all avatar customization options", () => {
+  const cases = {
+    headShape: ["round", "oval", "square", "chubby"],
+    ears: ["none", "hoops", "studs"],
+    hairStyle: ["wavy", "long", "bun", "curly", "spiky", "beanie", "cap", "bald"],
+    eyes: ["classic", "happy", "wink", "glasses", "shades"],
+    mouth: ["smile", "grin", "smirk", "oface", "beard"],
+    topStyle: ["tee", "hoodie", "jacket", "striped"],
+    sleeve: ["short", "rolled", "long"],
+    armPose: ["relaxed", "wave", "hype", "hips"],
+    pantsStyle: ["joggers", "shorts", "cargo", "slim"],
+    shoeStyle: ["sneakers", "hightops", "boots", "slides"],
+    vibe: ["gentle", "cheer", "skip"],
+    pedestal: ["oat", "terracotta", "cobalt", "obsidian"],
+    prop: ["none", "headphones", "shades", "star", "mic"],
+  };
+
+  for (const [field, values] of Object.entries(cases)) {
+    const rendered = new Set();
+    for (const val of values) {
+      const html = renderAvatarOptionPreview(
+        { ...DEFAULT_AVATAR, hairColor: "auburn" },
+        field,
+        val,
+        `test-${field}-${val}`
+      );
+      assert.ok(html.length > 0, `Expected preview markup for ${field}=${val}`);
+      assert.ok(
+        html.includes("<svg") || html.includes("opt-pedestal-block"),
+        `Expected visual SVG or 3D block preview for ${field}=${val}`
+      );
+      rendered.add(html.replaceAll(`test-${field}-${val}`, "ID"));
+    }
+    assert.equal(
+      rendered.size,
+      values.length,
+      `Every ${field} option should render a visually distinct preview`
+    );
+  }
+
+  const wavyHtml = renderAvatarOptionPreview(
+    { ...DEFAULT_AVATAR, hairColor: "cobalt" },
+    "hairStyle",
+    "wavy",
+    "opt-hairStyle-wavy"
+  );
+  assert.ok(wavyHtml.includes("#0051D5"), "Hair preview should reflect the active hair color");
+  assert.ok(wavyHtml.includes('id="opt-hairStyle-wavy-hair"'), "Preview should scope SVG gradient IDs");
 });
