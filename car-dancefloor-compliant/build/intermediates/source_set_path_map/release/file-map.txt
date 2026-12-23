@@ -1,0 +1,9 @@
+it.vfsfitvnm.vimusic.car.compliant.car-dancefloor-compliant-packaged_res-0 D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\packaged_res\release
+it.vfsfitvnm.vimusic.car.compliant.car-dancefloor-compliant-pngs-1 D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-compliant\build\generated\res\pngs\release
+it.vfsfitvnm.vimusic.car.compliant.car-dancefloor-compliant-resValues-2 D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-compliant\build\generated\res\resValues\release
+it.vfsfitvnm.vimusic.car.compliant.car-dancefloor-compliant-rs-3 D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-compliant\build\generated\res\rs\release
+it.vfsfitvnm.vimusic.car.compliant.car-dancefloor-compliant-mergeReleaseResources-4 D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-compliant\build\intermediates\incremental\release\mergeReleaseResources\merged.dir
+it.vfsfitvnm.vimusic.car.compliant.car-dancefloor-compliant-mergeReleaseResources-5 D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-compliant\build\intermediates\incremental\release\mergeReleaseResources\stripped.dir
+it.vfsfitvnm.vimusic.car.compliant.car-dancefloor-compliant-merged_res-6 D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-compliant\build\intermediates\merged_res\release
+it.vfsfitvnm.vimusic.car.compliant.car-dancefloor-compliant-main-7 D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-compliant\src\main\res
+it.vfsfitvnm.vimusic.car.compliant.car-dancefloor-compliant-release-8 D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-compliant\src\release\res

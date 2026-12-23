@@ -46,6 +46,7 @@ import it.vfsfitvnm.vimusic.ui.components.themed.CreateBlendDialog
 import it.vfsfitvnm.vimusic.ui.components.themed.FloatingActionsContainerWithScrollToTop
 import it.vfsfitvnm.vimusic.ui.components.themed.Header
 import it.vfsfitvnm.vimusic.ui.components.themed.HeaderIconButton
+import it.vfsfitvnm.vimusic.ui.components.themed.HostAvatarCustomizerDialog
 import it.vfsfitvnm.vimusic.ui.components.themed.JoinBlendDialog
 import it.vfsfitvnm.vimusic.ui.components.themed.Menu
 import it.vfsfitvnm.vimusic.ui.components.themed.MenuEntry
@@ -82,6 +83,10 @@ fun HomePlaylists(
         mutableStateOf(false)
     }
 
+    var isCustomizingHostAvatar by rememberSaveable {
+        mutableStateOf(false)
+    }
+
     var newlyCreatedBlend by rememberSaveable {
         mutableStateOf<Pair<Long, Pair<String, String>>?>(null)
     }
@@ -106,6 +111,12 @@ fun HomePlaylists(
             onBlendCreated = { playlist, shareUrl ->
                 newlyCreatedBlend = playlist.id to (playlist.name to shareUrl)
             }
+        )
+    }
+
+    if (isCustomizingHostAvatar) {
+        HostAvatarCustomizerDialog(
+            onDismiss = { isCustomizingHostAvatar = false }
         )
     }
 
@@ -194,6 +205,15 @@ fun HomePlaylists(
                                         onClick = {
                                             menuState.hide()
                                             isJoiningBlend = true
+                                        }
+                                    )
+                                    MenuEntry(
+                                        icon = R.drawable.person,
+                                        text = "Customize host avatar",
+                                        secondaryText = "Set your 3D character for Android Auto & Live Blend",
+                                        onClick = {
+                                            menuState.hide()
+                                            isCustomizingHostAvatar = true
                                         }
                                     )
                                 }

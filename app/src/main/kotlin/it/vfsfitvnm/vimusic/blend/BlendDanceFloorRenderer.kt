@@ -61,7 +61,8 @@ object BlendDanceFloorRenderer {
         isPlaying: Boolean,
         positionMs: Long,
         durationMs: Long,
-        albumArt: Bitmap?
+        albumArt: Bitmap?,
+        hostAvatar: AutoAvatarConfig? = null
     ): AutoDanceFloorState = AutoDanceFloorState(
         isLiveBlendActive = isLiveBlendActive,
         roomName = status?.roomName?.takeIf { it.isNotBlank() } ?: fallbackRoomName.ifBlank { "Live Blend" },
@@ -76,7 +77,8 @@ object BlendDanceFloorRenderer {
         skipThreshold = effectiveSkipThreshold(status),
         onlineCount = status?.onlineCount ?: 1,
         members = status?.members?.map(::toAutoDancer).orEmpty(),
-        albumArt = albumArt
+        albumArt = albumArt,
+        hostAvatar = hostAvatar
     )
 
     fun buildRenderKey(
@@ -84,7 +86,8 @@ object BlendDanceFloorRenderer {
         fallbackRoomName: String,
         fallbackHostName: String,
         trackTitle: String,
-        hasAlbumArt: Boolean
+        hasAlbumArt: Boolean,
+        hostAvatar: AutoAvatarConfig? = null
     ): String {
         val state = toAutoState(
             isLiveBlendActive = status != null,
@@ -96,7 +99,8 @@ object BlendDanceFloorRenderer {
             isPlaying = false,
             positionMs = 0L,
             durationMs = 0L,
-            albumArt = null
+            albumArt = null,
+            hostAvatar = hostAvatar
         )
         return AnimatedDanceFloorRenderer.buildRenderKey(state, hasAlbumArt = hasAlbumArt)
     }
@@ -107,7 +111,8 @@ object BlendDanceFloorRenderer {
         fallbackHostName: String,
         trackTitle: String,
         albumArt: Bitmap? = null,
-        sizePx: Int = 640
+        sizePx: Int = 640,
+        hostAvatar: AutoAvatarConfig? = null
     ): Bitmap {
         val state = toAutoState(
             isLiveBlendActive = true,
@@ -119,7 +124,8 @@ object BlendDanceFloorRenderer {
             isPlaying = false,
             positionMs = 0L,
             durationMs = 0L,
-            albumArt = albumArt
+            albumArt = albumArt,
+            hostAvatar = hostAvatar
         )
         return AnimatedDanceFloorRenderer.renderSquareCard(state = state, sizePx = sizePx)
     }

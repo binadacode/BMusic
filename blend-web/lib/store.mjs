@@ -107,13 +107,14 @@ function toPublicSubmission(sub) {
   };
 }
 
-export async function createRoom({ name, hostName = "Host" }) {
+export async function createRoom({ name, hostName = "Host", hostAvatar = undefined }) {
   assertStorageConfigured();
   const code = generateCode(8);
   const hostSecret = generateSecret();
   const cleanName = String(name || "Blend").trim().slice(0, 80) || "Blend";
   const cleanHost = String(hostName || "Host").trim().slice(0, 40) || "Host";
 
+  let publicRoom;
   if (useSupabase()) {
     const rows = await supabaseFetch("blend_rooms", {
       method: "POST",
@@ -126,22 +127,35 @@ export async function createRoom({ name, hostName = "Host" }) {
         locked: false,
       }),
     });
-    const room = rows[0];
-    return { ...toPublicRoom(room, []), hostSecret };
+    publicRoom = toPublicRoom(rows[0], []);
+  } else {
+    const db = await readLocalDb();
+    const room = {
+      code,
+      name: cleanName,
+      host_name: cleanHost,
+      host_secret: hostSecret,
+      locked: false,
+      created_at: new Date().toISOString(),
+    };
+    db.rooms[code] = room;
+    await writeLocalDb(db);
+    publicRoom = toPublicRoom(room, []);
   }
 
-  const db = await readLocalDb();
-  const room = {
-    code,
-    name: cleanName,
-    host_name: cleanHost,
-    host_secret: hostSecret,
-    locked: false,
-    created_at: new Date().toISOString(),
-  };
-  db.rooms[code] = room;
-  await writeLocalDb(db);
-  return { ...toPublicRoom(room, []), hostSecret };
+  if (hostAvatar !== undefined) {
+    const cleanAvatar = sanitizeAvatar(hostAvatar);
+    if (Object.keys(cleanAvatar).length > 0) {
+      await upsertRoomMember(code, {
+        clientId: "host",
+        displayName: cleanHost,
+        avatar: cleanAvatar,
+        isHost: true,
+      });
+    }
+  }
+
+  return { ...publicRoom, hostSecret };
 }
 
 export async function getRoomRaw(code) {
@@ -742,7 +756,7 @@ export async function getLiveState(code, { trackKey = null } = {}) {
 
 export async function upsertRoomMember(
   code,
-  { clientId, displayName, avatar = undefined, isHost = false }
+  { clientId, displayName, avatar = undefined, isHost = false, hostSecret = null }
 ) {
   assertStorageConfigured();
   const cleanClient = sanitizeClientId(clientId);
@@ -751,9 +765,16 @@ export async function upsertRoomMember(
   const parts = await fetchLiveParts(code);
   if (!parts) return { error: "not_found" };
 
+  const isVerifiedHost = Boolean(
+    isHost || (hostSecret && parts.room.host_secret === hostSecret)
+  );
+  if (cleanClient === "host" && !isVerifiedHost) {
+    return { error: "forbidden" };
+  }
+
   const cleanName =
     String(displayName || "").trim().slice(0, 24) ||
-    (isHost ? parts.room.host_name || "Host" : "Guest");
+    (isVerifiedHost ? parts.room.host_name || "Host" : "Guest");
   const nowIso = new Date().toISOString();
 
   const existingMember = parts.members.find(
@@ -771,7 +792,7 @@ export async function upsertRoomMember(
     client_id: cleanClient,
     display_name: cleanName,
     avatar: nextAvatar,
-    is_host: Boolean(isHost || existingMember?.is_host),
+    is_host: Boolean(isVerifiedHost || existingMember?.is_host),
     last_seen_at: nowIso,
   };
 
@@ -911,7 +932,12 @@ export async function setRoomVote(
   return { live };
 }
 
-export async function updateHostPlayback(code, hostSecret, rawNowPlaying) {
+export async function updateHostPlayback(
+  code,
+  hostSecret,
+  rawNowPlaying,
+  { hostName = undefined, hostAvatar = undefined } = {}
+) {
   assertStorageConfigured();
   const parts = await fetchLiveParts(code);
   if (!parts) return { error: "not_found" };
@@ -923,11 +949,19 @@ export async function updateHostPlayback(code, hostSecret, rawNowPlaying) {
   const sanitized = sanitizeNowPlaying(rawNowPlaying);
   const prevTrackId = parts.room.now_playing?.trackId || null;
   const nextTrackId = sanitized?.trackId || null;
+  const cleanHostName =
+    typeof hostName === "string" && hostName.trim()
+      ? hostName.trim().slice(0, 40)
+      : null;
 
   const patch = {
     now_playing: sanitized,
     now_playing_updated_at: sanitized ? nowIso : null,
   };
+
+  if (cleanHostName && cleanHostName !== (parts.room.host_name || "")) {
+    patch.host_name = cleanHostName;
+  }
 
   // Clear skip command once host moves to a different track or stops broadcasting
   if (!sanitized || (nextTrackId && nextTrackId !== prevTrackId)) {
@@ -950,11 +984,12 @@ export async function updateHostPlayback(code, hostSecret, rawNowPlaying) {
     await writeLocalDb(db);
   }
 
-  // Keep host presence warm on the dance floor while live
-  if (sanitized) {
+  // Keep host presence warm on the dance floor while live (and sync custom avatar/name)
+  if (sanitized || hostAvatar !== undefined) {
     await upsertRoomMember(parts.room.code, {
       clientId: "host",
-      displayName: parts.room.host_name || "Host",
+      displayName: cleanHostName || parts.room.host_name || "Host",
+      avatar: hostAvatar,
       isHost: true,
     });
   }

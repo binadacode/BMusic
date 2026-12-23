@@ -88,6 +88,7 @@ import it.vfsfitvnm.vimusic.MainActivity
 import it.vfsfitvnm.vimusic.R
 import it.vfsfitvnm.vimusic.blend.BlendApiClient
 import it.vfsfitvnm.vimusic.blend.BlendDanceFloorRenderer
+import it.vfsfitvnm.vimusic.blend.BlendHostAvatarStore
 import it.vfsfitvnm.vimusic.blend.BlendLiveStatusDto
 import it.vfsfitvnm.vimusic.blend.BlendNowPlayingPayload
 import it.vfsfitvnm.vimusic.blend.BlendPickerStore
@@ -106,6 +107,7 @@ import it.vfsfitvnm.vimusic.utils.InvincibleService
 import it.vfsfitvnm.vimusic.utils.TimerJob
 import it.vfsfitvnm.vimusic.utils.YouTubeRadio
 import it.vfsfitvnm.vimusic.utils.activityPendingIntent
+import it.vfsfitvnm.vimusic.utils.blendHostAvatarKey
 import it.vfsfitvnm.vimusic.utils.blendHostNameKey
 import it.vfsfitvnm.vimusic.utils.broadCastPendingIntent
 import it.vfsfitvnm.vimusic.utils.exoPlayerDiskCacheMaxSizeKey
@@ -877,6 +879,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         val status = _liveBlendStatus.value
         val fallbackRoomName = activeLiveBlendRoomName ?: "ViMusic Dance Floor"
         val fallbackHostName = preferences.getString(blendHostNameKey, "Host")?.trim().orEmpty().ifEmpty { "Host" }
+        val hostAvatar = BlendHostAvatarStore.loadCustomHostAvatar(preferences)
         val trackTitle = player.mediaMetadata.title?.toString()?.trim().orEmpty()
         val trackArtist = player.mediaMetadata.artist?.toString()?.trim().orEmpty()
         val albumArt = bitmapProvider.lastBitmap?.takeIf { !it.isRecycled }
@@ -894,7 +897,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 isPlaying = player.shouldBePlaying,
                 positionMs = positionMs,
                 durationMs = durationMs,
-                albumArt = albumArt
+                albumArt = albumArt,
+                hostAvatar = hostAvatar
             )
         )
     }
@@ -913,6 +917,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         val status = _liveBlendStatus.value
         val fallbackRoomName = activeLiveBlendRoomName ?: "Live Blend"
         val fallbackHostName = preferences.getString(blendHostNameKey, "Host")?.trim().orEmpty().ifEmpty { "Host" }
+        val hostAvatar = BlendHostAvatarStore.loadCustomHostAvatar(preferences)
         val trackTitle = player.mediaMetadata.title?.toString()?.trim().orEmpty()
         val albumArt = bitmapProvider.lastBitmap?.takeIf { !it.isRecycled }
         val renderKey = BlendDanceFloorRenderer.buildRenderKey(
@@ -920,7 +925,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             fallbackRoomName = fallbackRoomName,
             fallbackHostName = fallbackHostName,
             trackTitle = trackTitle,
-            hasAlbumArt = albumArt != null
+            hasAlbumArt = albumArt != null,
+            hostAvatar = hostAvatar
         )
         if (!force && renderKey == lastBlendDanceFloorRenderKey && blendDanceFloorBitmap != null) {
             return
@@ -935,7 +941,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                     fallbackHostName = fallbackHostName,
                     trackTitle = trackTitle,
                     albumArt = albumArt,
-                    sizePx = 640
+                    sizePx = 640,
+                    hostAvatar = hostAvatar
                 )
             }.getOrNull() ?: return@launch
 
@@ -1178,13 +1185,19 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         lastBlendPushAtMs = now
 
         val snapshot = captureBlendNowPlayingSnapshot()
+        val hostName = preferences.getString(blendHostNameKey, "Host")?.trim().orEmpty().ifEmpty { "Host" }
+        val customHostAvatar = BlendHostAvatarStore.loadCustomHostAvatar(preferences)
+            ?.let(BlendHostAvatarStore::toBlendAvatarDto)
         blendLiveSyncJob?.cancel()
         blendLiveSyncJob = coroutineScope.launch(Dispatchers.IO) {
             val result = BlendApiClient.pushLivePlayback(
                 serverUrl = room.serverUrl,
                 code = room.roomCode,
                 hostSecret = secret,
-                nowPlaying = snapshot
+                nowPlaying = snapshot,
+                hostName = hostName,
+                hostAvatar = customHostAvatar,
+                syncHostAvatar = true
             )
             result.onSuccess { status ->
                 _liveBlendStatus.value = status
@@ -1280,6 +1293,12 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                     preferences.getBoolean(queueLoopEnabledKey, true) -> Player.REPEAT_MODE_ALL
                     else -> Player.REPEAT_MODE_OFF
                 }
+            }
+
+            blendHostAvatarKey, blendHostNameKey -> {
+                publishAutoDanceFloorState()
+                refreshBlendDanceFloorArtwork(force = true)
+                scheduleLiveBlendPush(force = true)
             }
         }
     }

@@ -1,0 +1,25 @@
+-- Merging decision tree log ---
+manifest
+ADDED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-compliant\src\main\AndroidManifest.xml:2:1-13
+INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-compliant\src\main\AndroidManifest.xml:2:1-13
+INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-compliant\src\main\AndroidManifest.xml:2:1-13
+	package
+		INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-compliant\src\main\AndroidManifest.xml
+		ADDED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-compliant\src\main\AndroidManifest.xml:2:1-13
+		INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-compliant\src\main\AndroidManifest.xml
+	xmlns:android
+		ADDED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-compliant\src\main\AndroidManifest.xml:2:1-13
+uses-sdk
+INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-compliant\src\main\AndroidManifest.xml reason: use-sdk injection requested
+INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-compliant\src\main\AndroidManifest.xml
+INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-compliant\src\main\AndroidManifest.xml
+INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-compliant\src\main\AndroidManifest.xml
+INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-compliant\src\main\AndroidManifest.xml
+	android:targetSdkVersion
+		INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-compliant\src\main\AndroidManifest.xml
+		ADDED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-compliant\src\main\AndroidManifest.xml
+		INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-compliant\src\main\AndroidManifest.xml
+	android:minSdkVersion
+		INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-compliant\src\main\AndroidManifest.xml
+		ADDED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-compliant\src\main\AndroidManifest.xml
+		INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-compliant\src\main\AndroidManifest.xml

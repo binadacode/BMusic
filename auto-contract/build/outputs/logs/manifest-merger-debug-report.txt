@@ -1,25 +1,25 @@
 -- Merging decision tree log ---
 manifest
-ADDED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest17260431704437745228.xml:2:13-83
-INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest17260431704437745228.xml:2:13-83
-INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest17260431704437745228.xml:2:13-83
+ADDED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest18051326447416119395.xml:2:13-83
+INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest18051326447416119395.xml:2:13-83
+INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest18051326447416119395.xml:2:13-83
 	package
-		INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest17260431704437745228.xml
-		ADDED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest17260431704437745228.xml:2:13-83
-		INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest17260431704437745228.xml
+		INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest18051326447416119395.xml
+		ADDED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest18051326447416119395.xml:2:13-83
+		INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest18051326447416119395.xml
 	xmlns:android
-		ADDED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest17260431704437745228.xml:2:23-81
+		ADDED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest18051326447416119395.xml:2:23-81
 uses-sdk
-INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest17260431704437745228.xml reason: use-sdk injection requested
-INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest17260431704437745228.xml
-INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest17260431704437745228.xml
-INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest17260431704437745228.xml
-INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest17260431704437745228.xml
+INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest18051326447416119395.xml reason: use-sdk injection requested
+INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest18051326447416119395.xml
+INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest18051326447416119395.xml
+INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest18051326447416119395.xml
+INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest18051326447416119395.xml
 	android:targetSdkVersion
-		INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest17260431704437745228.xml
-		ADDED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest17260431704437745228.xml
-		INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest17260431704437745228.xml
+		INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest18051326447416119395.xml
+		ADDED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest18051326447416119395.xml
+		INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest18051326447416119395.xml
 	android:minSdkVersion
-		INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest17260431704437745228.xml
-		ADDED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest17260431704437745228.xml
-		INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest17260431704437745228.xml
+		INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest18051326447416119395.xml
+		ADDED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest18051326447416119395.xml
+		INJECTED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest18051326447416119395.xml

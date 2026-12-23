@@ -484,3 +484,131 @@ test("skip threshold requires 2 skip votes when 3 people are on the floor (even 
     await fs.rm(path.resolve(process.cwd(), ".data"), { recursive: true, force: true }).catch(() => {});
   }
 });
+
+test("Host custom avatar persists across room creation, live playback, and cannot be spoofed by guests", async () => {
+  const server = createServer();
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. Create room with initial hostAvatar
+    const created = await fetch(`${baseUrl}/api/blends`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Host Studio",
+        hostName: "Nimal",
+        hostAvatar: {
+          headShape: "square",
+          skin: "warm",
+          hairStyle: "beanie",
+          hairColor: "cobalt",
+          topStyle: "jacket",
+          topColor: "teal",
+          danceStyle: "robot",
+        },
+      }),
+    }).then((r) => r.json());
+
+    const initialLive = await fetch(`${baseUrl}/api/blends/${created.code}/live`).then((r) => r.json());
+    const initialHost = initialLive.members.find((m) => m.isHost);
+    assert.ok(initialHost, "Host member should be seeded on room creation");
+    assert.equal(initialHost.displayName, "Nimal");
+    assert.equal(initialHost.avatar.hairStyle, "beanie");
+    assert.equal(initialHost.avatar.danceStyle, "robot");
+
+    // 2. Unauthenticated guest trying to overwrite clientId "host" -> 403
+    const spoofRes = await fetch(`${baseUrl}/api/blends/${created.code}/live`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "avatar",
+        clientId: "host",
+        displayName: "Hacker",
+        avatar: { hairStyle: "bald" },
+      }),
+    });
+    assert.equal(spoofRes.status, 403);
+
+    // 3. Host updates custom avatar via action=playback with X-Host-Secret
+    const updatedLive = await fetch(`${baseUrl}/api/blends/${created.code}/live`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Host-Secret": created.hostSecret,
+      },
+      body: JSON.stringify({
+        action: "playback",
+        hostName: "DJ Nimal",
+        hostAvatar: {
+          headShape: "oval",
+          skin: "caramel",
+          hairStyle: "spiky",
+          hairColor: "gold",
+          topStyle: "hoodie",
+          topColor: "ochre",
+          danceStyle: "disco",
+        },
+        nowPlaying: {
+          trackId: "trk_host_1",
+          title: "Starboy",
+          artists: "The Weeknd",
+          isPlaying: true,
+        },
+      }),
+    }).then((r) => r.json());
+
+    const updatedHost = updatedLive.members.find((m) => m.isHost);
+    assert.equal(updatedLive.room.hostName, "DJ Nimal");
+    assert.equal(updatedHost.displayName, "DJ Nimal");
+    assert.equal(updatedHost.avatar.hairStyle, "spiky");
+    assert.equal(updatedHost.avatar.topColor, "ochre");
+    assert.equal(updatedHost.avatar.danceStyle, "disco");
+
+    // 4. Subsequent playback push without hostAvatar preserves the saved host avatar
+    const preservedLive = await fetch(`${baseUrl}/api/blends/${created.code}/live`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Host-Secret": created.hostSecret,
+      },
+      body: JSON.stringify({
+        action: "playback",
+        nowPlaying: {
+          trackId: "trk_host_1",
+          title: "Starboy",
+          artists: "The Weeknd",
+          positionMs: 12000,
+          isPlaying: true,
+        },
+      }),
+    }).then((r) => r.json());
+
+    const preservedHost = preservedLive.members.find((m) => m.isHost);
+    assert.equal(preservedHost.avatar.hairStyle, "spiky");
+    assert.equal(preservedHost.avatar.danceStyle, "disco");
+
+    // 5. Resetting hostAvatar to {} clears custom avatar back to empty
+    const resetLive = await fetch(`${baseUrl}/api/blends/${created.code}/live`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Host-Secret": created.hostSecret,
+      },
+      body: JSON.stringify({
+        action: "avatar",
+        clientId: "host",
+        displayName: "DJ Nimal",
+        avatar: {},
+      }),
+    }).then((r) => r.json());
+
+    const resetHost = resetLive.members.find((m) => m.isHost);
+    assert.equal(resetHost.isHost, true);
+    assert.deepEqual(resetHost.avatar, {});
+  } finally {
+    server.close();
+    await fs.rm(path.resolve(process.cwd(), ".data"), { recursive: true, force: true }).catch(() => {});
+  }
+});

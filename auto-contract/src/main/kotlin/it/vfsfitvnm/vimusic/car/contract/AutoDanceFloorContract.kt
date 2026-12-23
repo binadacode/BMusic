@@ -71,7 +71,8 @@ data class AutoDanceFloorState(
     val skipThreshold: Int = 1,
     val onlineCount: Int = 1,
     val members: List<AutoDancerInfo> = emptyList(),
-    val albumArt: Bitmap? = null
+    val albumArt: Bitmap? = null,
+    val hostAvatar: AutoAvatarConfig? = null
 )
 
 interface AutoTransportController {

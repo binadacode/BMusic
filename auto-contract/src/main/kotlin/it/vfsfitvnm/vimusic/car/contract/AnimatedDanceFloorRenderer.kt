@@ -32,50 +32,50 @@ object AnimatedDanceFloorRenderer {
     private data class TonePair(val hex: Int, val shadow: Int)
 
     private val skinTones = mapOf(
-        "porcelain" to TonePair(Color.parseColor("#FCE0CE"), Color.parseColor("#E3B89E")),
-        "peach" to TonePair(Color.parseColor("#F9C7A8"), Color.parseColor("#D99E7B")),
-        "warm" to TonePair(Color.parseColor("#E8A87C"), Color.parseColor("#C48155")),
-        "caramel" to TonePair(Color.parseColor("#C68258"), Color.parseColor("#9B5D38")),
-        "chestnut" to TonePair(Color.parseColor("#93573A"), Color.parseColor("#6B3B24")),
-        "espresso" to TonePair(Color.parseColor("#633724"), Color.parseColor("#422214"))
+        "porcelain" to TonePair(0xFFFCE0CE.toInt(), 0xFFE3B89E.toInt()),
+        "peach" to TonePair(0xFFF9C7A8.toInt(), 0xFFD99E7B.toInt()),
+        "warm" to TonePair(0xFFE8A87C.toInt(), 0xFFC48155.toInt()),
+        "caramel" to TonePair(0xFFC68258.toInt(), 0xFF9B5D38.toInt()),
+        "chestnut" to TonePair(0xFF93573A.toInt(), 0xFF6B3B24.toInt()),
+        "espresso" to TonePair(0xFF633724.toInt(), 0xFF422214.toInt())
     )
     private val skinKeys = listOf("porcelain", "peach", "warm", "caramel", "chestnut", "espresso")
 
     private val hairColors = mapOf(
-        "ink" to TonePair(Color.parseColor("#2B211E"), Color.parseColor("#17110F")),
-        "auburn" to TonePair(Color.parseColor("#8A4424"), Color.parseColor("#5E2B14")),
-        "terracotta" to TonePair(Color.parseColor("#C84B31"), Color.parseColor("#932E19")),
-        "gold" to TonePair(Color.parseColor("#D9A441"), Color.parseColor("#A87922")),
-        "cream" to TonePair(Color.parseColor("#E8DED3"), Color.parseColor("#BFB2A3")),
-        "cobalt" to TonePair(Color.parseColor("#0051D5"), Color.parseColor("#003694"))
+        "ink" to TonePair(0xFF2B211E.toInt(), 0xFF17110F.toInt()),
+        "auburn" to TonePair(0xFF8A4424.toInt(), 0xFF5E2B14.toInt()),
+        "terracotta" to TonePair(0xFFC84B31.toInt(), 0xFF932E19.toInt()),
+        "gold" to TonePair(0xFFD9A441.toInt(), 0xFFA87922.toInt()),
+        "cream" to TonePair(0xFFE8DED3.toInt(), 0xFFBFB2A3.toInt()),
+        "cobalt" to TonePair(0xFF0051D5.toInt(), 0xFF003694.toInt())
     )
     private val hairColorKeys = listOf("ink", "auburn", "terracotta", "gold", "cream", "cobalt")
 
     private val topColors = mapOf(
-        "terracotta" to TonePair(Color.parseColor("#C84B31"), Color.parseColor("#8F2D18")),
-        "cobalt" to TonePair(Color.parseColor("#0051D5"), Color.parseColor("#003794")),
-        "teal" to TonePair(Color.parseColor("#00647D"), Color.parseColor("#004354")),
-        "ochre" to TonePair(Color.parseColor("#E0A100"), Color.parseColor("#A67500")),
-        "charcoal" to TonePair(Color.parseColor("#31302D"), Color.parseColor("#1C1C19")),
-        "oat" to TonePair(Color.parseColor("#E8DED3"), Color.parseColor("#C2B6A8"))
+        "terracotta" to TonePair(0xFFC84B31.toInt(), 0xFF8F2D18.toInt()),
+        "cobalt" to TonePair(0xFF0051D5.toInt(), 0xFF003794.toInt()),
+        "teal" to TonePair(0xFF00647D.toInt(), 0xFF004354.toInt()),
+        "ochre" to TonePair(0xFFE0A100.toInt(), 0xFFA67500.toInt()),
+        "charcoal" to TonePair(0xFF31302D.toInt(), 0xFF1C1C19.toInt()),
+        "oat" to TonePair(0xFFE8DED3.toInt(), 0xFFC2B6A8.toInt())
     )
     private val topColorKeys = listOf("terracotta", "cobalt", "teal", "ochre", "charcoal", "oat")
 
     private val pantsColors = mapOf(
-        "charcoal" to TonePair(Color.parseColor("#31302D"), Color.parseColor("#1C1C19")),
-        "denim" to TonePair(Color.parseColor("#3D5A80"), Color.parseColor("#263B57")),
-        "taupe" to TonePair(Color.parseColor("#8C716B"), Color.parseColor("#634E49")),
-        "olive" to TonePair(Color.parseColor("#5D6650"), Color.parseColor("#3E4535")),
-        "clay" to TonePair(Color.parseColor("#A6331B"), Color.parseColor("#752110"))
+        "charcoal" to TonePair(0xFF31302D.toInt(), 0xFF1C1C19.toInt()),
+        "denim" to TonePair(0xFF3D5A80.toInt(), 0xFF263B57.toInt()),
+        "taupe" to TonePair(0xFF8C716B.toInt(), 0xFF634E49.toInt()),
+        "olive" to TonePair(0xFF5D6650.toInt(), 0xFF3E4535.toInt()),
+        "clay" to TonePair(0xFFA6331B.toInt(), 0xFF752110.toInt())
     )
     private val pantsColorKeys = listOf("charcoal", "denim", "taupe", "olive", "clay")
 
     private val shoeColors = mapOf(
-        "white" to TonePair(Color.parseColor("#F6F3EE"), Color.parseColor("#C9C3B9")),
-        "black" to TonePair(Color.parseColor("#262522"), Color.parseColor("#141311")),
-        "red" to TonePair(Color.parseColor("#C84B31"), Color.parseColor("#8F2D18")),
-        "cobalt" to TonePair(Color.parseColor("#0051D5"), Color.parseColor("#003794")),
-        "gold" to TonePair(Color.parseColor("#E0A100"), Color.parseColor("#A67500"))
+        "white" to TonePair(0xFFF6F3EE.toInt(), 0xFFC9C3B9.toInt()),
+        "black" to TonePair(0xFF262522.toInt(), 0xFF141311.toInt()),
+        "red" to TonePair(0xFFC84B31.toInt(), 0xFF8F2D18.toInt()),
+        "cobalt" to TonePair(0xFF0051D5.toInt(), 0xFF003794.toInt()),
+        "gold" to TonePair(0xFFE0A100.toInt(), 0xFFA67500.toInt())
     )
     private val shoeColorKeys = listOf("white", "black", "red", "cobalt", "gold")
 
@@ -91,7 +91,7 @@ object AnimatedDanceFloorRenderer {
     private val shoeStyles = listOf("sneakers", "hightops", "boots", "slides")
     private val danceStyles = listOf("groove", "disco", "shuffle", "robot", "hype", "headbang")
 
-    private data class DancerEntry(
+    data class DancerEntry(
         val id: String,
         val label: String,
         val avatar: AutoAvatarConfig,
@@ -156,6 +156,30 @@ object AnimatedDanceFloorRenderer {
         )
     }
 
+    fun createRandomAvatar(random: kotlin.random.Random = kotlin.random.Random.Default): AutoAvatarConfig {
+        val randomEars = listOf("none", "hoops", "studs")
+        val randomHairStyles = listOf("wavy", "long", "bun", "curly", "spiky", "beanie", "cap", "bald")
+        fun <T> pick(list: List<T>): T = list[random.nextInt(list.size)]
+        return AutoAvatarConfig(
+            headShape = pick(headShapes),
+            skin = pick(skinKeys),
+            ears = pick(randomEars),
+            hairStyle = pick(randomHairStyles),
+            hairColor = pick(hairColorKeys),
+            eyes = pick(eyeStyles),
+            mouth = pick(mouthStyles),
+            topStyle = pick(topStyles),
+            topColor = pick(topColorKeys),
+            sleeve = pick(sleeveStyles),
+            armPose = pick(armPoses),
+            pantsStyle = pick(pantsStyles),
+            pantsColor = pick(pantsColorKeys),
+            shoeStyle = pick(shoeStyles),
+            shoeColor = pick(shoeColorKeys),
+            danceStyle = pick(danceStyles)
+        )
+    }
+
     fun buildRenderKey(
         state: AutoDanceFloorState,
         hasAlbumArt: Boolean = state.albumArt != null
@@ -167,6 +191,7 @@ object AnimatedDanceFloorRenderer {
             state.isLiveBlendActive,
             state.roomName,
             state.hostName,
+            state.hostAvatar,
             state.cheerCount,
             state.skipCount,
             state.skipThreshold,
@@ -362,7 +387,7 @@ object AnimatedDanceFloorRenderer {
         )
 
         // 5. Assemble & Animate Dancers
-        val dancers = buildDancers(state.members, hostName)
+        val dancers = resolveDancers(state.members, hostName, state.hostAvatar)
         val hypeDancers = dancers.filter { it.tier == "hype" }.take(3)
         val gentleDancers = dancers.filter { it.tier == "gentle" }.take(4)
         val sulkDancers = dancers.filter { it.tier == "sulk" }.take(2)
@@ -655,7 +680,7 @@ object AnimatedDanceFloorRenderer {
         )
 
         // 4. Dancers
-        val dancers = buildDancers(state.members, hostName)
+        val dancers = resolveDancers(state.members, hostName, state.hostAvatar)
         drawSquareTierDancers(canvas, dancers.filter { it.tier == "hype" }.take(3), 38f, 246f, 408f, "hype", timeSec)
         drawSquareTierDancers(canvas, dancers.filter { it.tier == "gentle" }.take(3), 270f, 458f, 420f, "gentle", timeSec)
         drawSquareTierDancers(canvas, dancers.filter { it.tier == "sulk" }.take(2), 480f, 604f, 434f, "sulk", timeSec)
@@ -780,22 +805,26 @@ object AnimatedDanceFloorRenderer {
         }
     }
 
-    private fun buildDancers(members: List<AutoDancerInfo>, hostName: String): List<DancerEntry> {
+    fun resolveDancers(
+        members: List<AutoDancerInfo>,
+        hostName: String,
+        hostAvatar: AutoAvatarConfig? = null
+    ): List<DancerEntry> {
         val result = mutableListOf<DancerEntry>()
         var hasHost = false
 
         val sorted = members.sortedWith(
             compareByDescending<AutoDancerInfo> { it.isOnline }
-                .thenByDescending { it.currentVote != null }
                 .thenByDescending { it.isHost }
+                .thenByDescending { it.currentVote != null }
         )
 
-        for ((index, member) in sorted.take(7).withIndex()) {
+        for (member in sorted.take(7)) {
             if (member.isHost) hasHost = true
-            val avatar = if (member.hasCustomAvatar) {
-                member.avatar
-            } else {
-                createDeterministicAvatar(member.displayName, index + 1)
+            val avatar = when {
+                member.isHost && hostAvatar != null -> hostAvatar
+                member.hasCustomAvatar -> member.avatar
+                else -> createDeterministicAvatar(member.displayName, 0)
             }
             val tier = when (member.currentVote) {
                 "cheer" -> "hype"
@@ -819,13 +848,88 @@ object AnimatedDanceFloorRenderer {
                 DancerEntry(
                     id = "host",
                     label = hostName.take(12),
-                    avatar = createDeterministicAvatar(hostName, 0),
+                    avatar = hostAvatar ?: createDeterministicAvatar(hostName, 0),
                     isHost = true,
                     tier = "gentle"
                 )
             )
         }
         return result
+    }
+
+    /**
+     * Renders a standalone live-animated 3D matte-clay avatar on a warm pedestal stage,
+     * used by the in-app Host Avatar Customizer and Settings preview.
+     */
+    fun drawAvatarPreview(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        avatar: AutoAvatarConfig,
+        timeSec: Float,
+        isPlaying: Boolean = true,
+        showPedestal: Boolean = true
+    ) {
+        if (width <= 0f || height <= 0f) return
+
+        val pose = computeRigPose(
+            danceStyle = avatar.danceStyle,
+            armPose = avatar.armPose,
+            tier = "gentle",
+            timeSec = timeSec,
+            isPlaying = isPlaying
+        )
+
+        val cx = width * 0.5f
+        val avatarScale = min(width / 150f, height / 210f) * 0.94f
+        val footY = height * (if (showPedestal) 0.84f else 0.91f)
+
+        if (showPedestal) {
+            val pedW = 104f * avatarScale
+            val pedH = 24f * avatarScale
+            val pedRect = RectF(
+                cx - pedW * 0.5f,
+                footY - pedH * 0.42f,
+                cx + pedW * 0.5f,
+                footY + pedH * 0.58f
+            )
+            drawRiser(
+                canvas = canvas,
+                rect = pedRect,
+                depth = 8f * avatarScale,
+                topColorStart = 0xFFF7F4F0.toInt(),
+                topColorEnd = 0xFFEAE4DC.toInt(),
+                sideColor = 0xFFC7BEB3.toInt(),
+                borderColor = 0xFF8C716B.toInt(),
+                dashed = false,
+                shadowColor = Color.argb(42, 90, 74, 65),
+                radius = pedH * 0.5f
+            )
+        }
+
+        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(
+                (48 * pose.shadowAlphaFactor).toInt().coerceIn(14, 80),
+                28, 28, 25
+            )
+        }
+        val shadowRx = 29f * avatarScale * pose.shadowScaleX
+        val shadowRy = 7.5f * avatarScale
+        canvas.drawOval(
+            RectF(
+                cx + pose.root.dx * avatarScale - shadowRx,
+                footY - shadowRy,
+                cx + pose.root.dx * avatarScale + shadowRx,
+                footY + shadowRy
+            ),
+            shadowPaint
+        )
+
+        canvas.save()
+        canvas.translate(cx - 70f * avatarScale, footY - 182f * avatarScale)
+        canvas.scale(avatarScale, avatarScale)
+        drawArticulatedClayAvatar(canvas, avatar, pose)
+        canvas.restore()
     }
 
     private fun drawWidescreenTierDancers(
