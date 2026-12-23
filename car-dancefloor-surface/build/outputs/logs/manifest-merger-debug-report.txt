@@ -46,7 +46,7 @@ ADDED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-
 service#it.vfsfitvnm.vimusic.car.surface.BlendCarAppService
 ADDED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-surface\src\main\AndroidManifest.xml:16:9-25:19
 	android:enabled
-		ADDED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-surface\src\main\AndroidManifest.xml:18:13-35
+		ADDED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-surface\src\main\AndroidManifest.xml:18:13-36
 	android:label
 		ADDED from D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-surface\src\main\AndroidManifest.xml:20:13-40
 	android:exported

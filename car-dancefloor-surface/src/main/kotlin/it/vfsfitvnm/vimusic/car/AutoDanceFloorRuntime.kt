@@ -22,8 +22,9 @@ object AutoDanceFloorRuntime : AutoDanceFloorCapabilities {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false
         val component = ComponentName(context, BlendCarAppService::class.java)
         val state = context.packageManager.getComponentEnabledSetting(component)
-        // Service is android:enabled="true" in manifest, so DEFAULT also means enabled.
-        return state != PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        // Service is android:enabled="false" in manifest so ViMusic registers as a MEDIA app
+        // alongside Google Maps by default; only explicit ENABLED turns on the Navigation Car App.
+        return state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
     }
 
     override fun setCarAppEnabled(context: Context, enabled: Boolean) {

@@ -17,7 +17,7 @@
 
         <service
             android:name="it.vfsfitvnm.vimusic.car.surface.BlendCarAppService"
-            android:enabled="true"
+            android:enabled="false"
             android:exported="true"
             android:label="Dance Floor" >
             <intent-filter>

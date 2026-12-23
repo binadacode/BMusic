@@ -97,11 +97,14 @@
             android:foregroundServiceType="mediaPlayback">
         </service>
 
-        <service android:name=".service.PlayerMediaBrowserService"
+        <service
+            android:name=".service.PlayerMediaBrowserService"
+            android:enabled="true"
             android:exported="true"
-            android:enabled="false">
+            android:icon="@mipmap/ic_launcher_round"
+            android:label="${appName}">
             <intent-filter>
-                <action android:name="android.media.browse.MediaBrowserService"/>
+                <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
 

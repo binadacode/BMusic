@@ -49,6 +49,7 @@ import it.vfsfitvnm.vimusic.ui.components.themed.HostAvatarCanvas
 import it.vfsfitvnm.vimusic.ui.components.themed.HostAvatarCustomizerDialog
 import it.vfsfitvnm.vimusic.ui.components.themed.TextFieldDialog
 import it.vfsfitvnm.vimusic.ui.styling.LocalAppearance
+import it.vfsfitvnm.vimusic.utils.autoDanceFloorArtworkKey
 import it.vfsfitvnm.vimusic.utils.blendHostAvatarKey
 import it.vfsfitvnm.vimusic.utils.blendHostNameKey
 import it.vfsfitvnm.vimusic.utils.blendServerUrlKey
@@ -75,7 +76,7 @@ fun OtherSettings() {
         val enabledFlag = PackageManager.COMPONENT_ENABLED_STATE_ENABLED
 
         mutableStateOf(
-            value = context.packageManager.getComponentEnabledSetting(component) == enabledFlag,
+            value = context.packageManager.getComponentEnabledSetting(component) != disabledFlag,
             policy = object : SnapshotMutationPolicy<Boolean> {
                 override fun equivalent(a: Boolean, b: Boolean): Boolean {
                     context.packageManager.setComponentEnabledSetting(
@@ -102,6 +103,7 @@ fun OtherSettings() {
     }
 
     var isInvincibilityEnabled by rememberPreference(isInvincibilityEnabledKey, false)
+    var isAutoDanceFloorArtworkEnabled by rememberPreference(autoDanceFloorArtworkKey, false)
 
     var isIgnoringBatteryOptimizations by remember {
         mutableStateOf(context.isIgnoringBatteryOptimizations)
@@ -179,15 +181,22 @@ fun OtherSettings() {
 
         SwitchSettingEntry(
             title = "Android Auto",
-            text = "Enable Android Auto support",
+            text = "Show ViMusic as a media app and split-screen card alongside Google Maps",
             isChecked = isAndroidAutoEnabled,
             onCheckedChange = { isAndroidAutoEnabled = it }
+        )
+
+        SwitchSettingEntry(
+            title = "Dance Floor in Media Card",
+            text = "Replace album art with animated 3D Dance Floor in Android Auto (off = normal song artwork)",
+            isChecked = isAutoDanceFloorArtworkEnabled,
+            onCheckedChange = { isAutoDanceFloorArtworkEnabled = it }
         )
 
         if (AutoDanceFloorRuntime.isCarAppToggleable) {
             SwitchSettingEntry(
                 title = "3D Dance Floor Car App",
-                text = "Show fullscreen live dancing stage on Android Auto (${AutoDanceFloorRuntime.mode.displayName})",
+                text = "Fullscreen 3D stage in Navigation slot (replaces split-screen media card alongside Maps while enabled; reconnect Android Auto after changing)",
                 isChecked = isCarDanceFloorEnabled,
                 onCheckedChange = { isCarDanceFloorEnabled = it }
             )

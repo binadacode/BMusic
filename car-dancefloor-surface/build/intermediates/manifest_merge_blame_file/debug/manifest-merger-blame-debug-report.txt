@@ -31,8 +31,8 @@
 18-->D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-surface\src\main\AndroidManifest.xml:16:9-25:19
 19            android:name="it.vfsfitvnm.vimusic.car.surface.BlendCarAppService"
 19-->D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-surface\src\main\AndroidManifest.xml:17:13-79
-20            android:enabled="true"
-20-->D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-surface\src\main\AndroidManifest.xml:18:13-35
+20            android:enabled="false"
+20-->D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-surface\src\main\AndroidManifest.xml:18:13-36
 21            android:exported="true"
 21-->D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\car-dancefloor-surface\src\main\AndroidManifest.xml:19:13-36
 22            android:label="Dance Floor" >

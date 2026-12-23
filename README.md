@@ -103,6 +103,27 @@ adb shell am start -n it.vfsfitvnm.vimusic/.MainActivity
 adb logcat -s PlayerService ExoPlayerImplInternal
 ```
 
+#### 4. Run Android Auto (Desktop Head Unit)
+
+Requires **Android Auto Desktop Head Unit Emulator** installed via Android Studio SDK Manager (`extras/google/auto/desktop-head-unit.exe`), a connected phone with USB debugging enabled, and **Settings → Other → Android Auto** turned on inside ViMusic.
+
+**Single command (Windows PowerShell):**
+```powershell
+# Launch Android Auto Desktop Head Unit (checks Head Unit Server, forwards tcp:5277, and starts DHU)
+.\dhu.ps1
+```
+
+**Optional flags:**
+```powershell
+# Build & install Debug APK first, then launch Android Auto DHU
+.\dhu.ps1 -Build
+
+# Target a specific device when multiple ADB devices are connected
+.\dhu.ps1 -Device <serial>
+```
+
+> If the phone's Head Unit Server isn't running yet, `.\dhu.ps1` automatically opens Android Auto Settings on your phone and waits for you to tap the **⋮ menu → Start head unit server**.
+
 ## Acknowledgments
 - [**YouTube-Internal-Clients**](https://github.com/zerodytrash/YouTube-Internal-Clients): A python script that discovers hidden YouTube API clients. Just a research project.
 - [**ionicons**](https://github.com/ionic-team/ionicons): Premium hand-crafted icons built by Ionic, for Ionic apps and web apps everywhere.

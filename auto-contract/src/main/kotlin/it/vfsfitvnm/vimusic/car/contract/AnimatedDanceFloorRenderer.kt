@@ -534,8 +534,8 @@ object AnimatedDanceFloorRenderer {
     }
 
     /**
-     * Renders the 640x640 square MediaMetadata artwork card (used by both compliant mode
-     * and the standard Android Auto Media Now Playing card).
+     * Renders the square MediaMetadata artwork card (used by Android Auto Media Now Playing,
+     * Coolwalk split-screen Media Card alongside Google Maps, and Play Store compliant mode).
      */
     fun renderSquareCard(
         state: AutoDanceFloorState,
@@ -549,6 +549,8 @@ object AnimatedDanceFloorRenderer {
         canvas.save()
         canvas.scale(s, s)
 
+        val isPlaying = state.isPlaying
+        val isLiveBlend = state.isLiveBlendActive
         val roomName = state.roomName.ifBlank { "Live Blend" }
         val hostName = state.hostName.ifBlank { "Host" }
         val cheerCount = state.cheerCount
@@ -570,6 +572,29 @@ object AnimatedDanceFloorRenderer {
         }
         canvas.drawRect(0f, 0f, 640f, 640f, bgPaint)
 
+        // Subtle animated beat spotlight glow behind the dancers when playing
+        if (isPlaying) {
+            val beatPulse = 0.5f + 0.5f * sin(timeSec * 5.2f)
+            val glowAlpha = (18 + (beatPulse * (if (cheerCount > 0 || !isLiveBlend) 28f else 14f))).toInt().coerceIn(0, 68)
+            val spotX = if (isLiveBlend && cheerCount > 0) 170f else 320f
+            val spotColor = if (isLiveBlend) {
+                Color.argb(glowAlpha, 200, 75, 49)
+            } else {
+                Color.argb(glowAlpha, 200, 75, 49)
+            }
+            val spotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    spotX,
+                    270f,
+                    290f,
+                    spotColor,
+                    Color.argb(0, 200, 75, 49),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawRect(0f, 0f, 640f, 640f, spotPaint)
+        }
+
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 3f
@@ -578,7 +603,18 @@ object AnimatedDanceFloorRenderer {
         canvas.drawRoundRect(RectF(12f, 12f, 628f, 628f), 28f, 28f, borderPaint)
 
         // 2. Top Header
-        canvas.drawCircle(44f, 52f, 8f, solidPaint(Color.parseColor("#C84B31")))
+        val dotPulse = if (isPlaying) (0.72f + 0.28f * sin(timeSec * 5.0f)) else 1f
+        val liveDotColor = when {
+            isLiveBlend && isPlaying -> Color.parseColor("#C84B31")
+            isLiveBlend -> Color.parseColor("#8C716B")
+            isPlaying -> Color.parseColor("#C84B31")
+            else -> Color.parseColor("#8C716B")
+        }
+        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = liveDotColor
+            alpha = (255 * dotPulse).toInt().coerceIn(130, 255)
+        }
+        canvas.drawCircle(44f, 52f, 8f, dotPaint)
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#1C1C19")
             textSize = 27f
@@ -592,9 +628,14 @@ object AnimatedDanceFloorRenderer {
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         }
         val albumArt = state.albumArt
-        val maxSubWidth = if (albumArt != null) 440f else 540f
+        val maxSubWidth = if (albumArt != null) 430f else 540f
+        val rawSub = when {
+            isLiveBlend -> "$roomName · Live Blend"
+            isPlaying -> "Solo Floor · Dancing"
+            else -> "Solo Floor · Paused"
+        }
         val roomLabel = TextUtils.ellipsize(
-            "$roomName · Live Blend",
+            rawSub,
             subPaint,
             maxSubWidth,
             TextUtils.TruncateAt.END
@@ -602,10 +643,10 @@ object AnimatedDanceFloorRenderer {
         canvas.drawText(roomLabel, 36f, 92f, subPaint)
 
         if (albumArt != null && !albumArt.isRecycled) {
-            val artRect = RectF(534f, 30f, 606f, 102f)
-            canvas.drawRoundRect(RectF(536f, 34f, 608f, 106f), 14f, 14f, solidPaint(Color.argb(40, 28, 28, 25)))
+            val artRect = RectF(528f, 28f, 608f, 108f)
+            canvas.drawRoundRect(RectF(530f, 32f, 610f, 112f), 16f, 16f, solidPaint(Color.argb(42, 28, 28, 25)))
             canvas.save()
-            val clipPath = Path().apply { addRoundRect(artRect, 14f, 14f, Path.Direction.CW) }
+            val clipPath = Path().apply { addRoundRect(artRect, 16f, 16f, Path.Direction.CW) }
             canvas.clipPath(clipPath)
             val srcSize = min(albumArt.width, albumArt.height)
             val sx = (albumArt.width - srcSize) / 2
@@ -619,8 +660,8 @@ object AnimatedDanceFloorRenderer {
             canvas.restore()
             canvas.drawRoundRect(
                 artRect,
-                14f,
-                14f,
+                16f,
+                16f,
                 Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
                     strokeWidth = 2.5f
@@ -629,6 +670,140 @@ object AnimatedDanceFloorRenderer {
             )
         }
 
+        val dancers = resolveDancers(state.members, hostName, state.hostAvatar)
+
+        if (!isLiveBlend && dancers.size <= 1) {
+            // Hero Solo Dance Floor layout: large centered dancer in upper-middle so it stays
+            // prominently visible above Coolwalk's split-screen controls alongside Google Maps.
+            val heroDancer = dancers.first()
+            val heroTier = if (isPlaying) "gentle" else "gentle"
+            val pose = computeRigPose(
+                danceStyle = heroDancer.avatar.danceStyle,
+                armPose = heroDancer.avatar.armPose,
+                tier = heroTier,
+                timeSec = timeSec,
+                isPlaying = isPlaying
+            )
+
+            // Centered 3D perspective hero stage riser
+            drawRiser(
+                canvas = canvas,
+                rect = RectF(118f, 368f, 522f, 456f),
+                depth = 20f,
+                topColorStart = if (isPlaying) Color.parseColor("#FDDBD4") else Color.parseColor("#F5F2EE"),
+                topColorEnd = if (isPlaying) Color.parseColor("#F5C9BF") else Color.parseColor("#EAE5DD"),
+                sideColor = if (isPlaying) Color.parseColor("#A6331B") else Color.parseColor("#C7BEB3"),
+                borderColor = if (isPlaying) Color.parseColor("#A6331B") else Color.parseColor("#8C716B"),
+                dashed = false,
+                shadowColor = if (isPlaying) Color.argb(54, 166, 51, 27) else Color.argb(38, 90, 74, 65),
+                radius = 44f
+            )
+
+            // Ambient sparkles around the hero stage when playing
+            if (isPlaying) {
+                drawHypeSparkles(canvas, 136f, 504f, 200f, timeSec)
+            }
+
+            // Ground shadow under hero avatar
+            val avatarScale = 1.56f
+            val cx = 320f
+            val footY = 414f
+            val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(
+                    (54 * pose.shadowAlphaFactor).toInt().coerceIn(16, 86),
+                    if (isPlaying) 140 else 28,
+                    if (isPlaying) 44 else 28,
+                    if (isPlaying) 24 else 25
+                )
+            }
+            val shadowRx = 31f * avatarScale * pose.shadowScaleX
+            val shadowRy = 8f * avatarScale
+            canvas.drawOval(
+                RectF(
+                    cx + pose.root.dx * avatarScale - shadowRx,
+                    footY - shadowRy,
+                    cx + pose.root.dx * avatarScale + shadowRx,
+                    footY + shadowRy
+                ),
+                shadowPaint
+            )
+
+            // Hero articulated 3D clay avatar
+            canvas.save()
+            canvas.translate(cx - 70f * avatarScale, footY - 182f * avatarScale)
+            canvas.scale(avatarScale, avatarScale)
+            drawArticulatedClayAvatar(canvas, heroDancer.avatar, pose)
+            canvas.restore()
+
+            // Nameplate just below stage
+            val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#1C1C19")
+                textSize = 23f
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText(heroDancer.label, cx, 504f, namePaint)
+
+            // Footer bar (cleanly visible in Full Now Playing)
+            val footerRect = RectF(28f, 526f, 612f, 610f)
+            canvas.drawRoundRect(footerRect, 20f, 20f, solidPaint(Color.parseColor("#EFEAE1")))
+            canvas.drawRoundRect(
+                footerRect,
+                20f,
+                20f,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 2f
+                    color = Color.parseColor("#DBD4C9")
+                }
+            )
+
+            // Equalizer pill + track title
+            val badgeText = if (isPlaying) "LIVE" else "PAUSED"
+            val badgeW = drawPill(
+                canvas = canvas,
+                x = 42f,
+                y = 550f,
+                text = badgeText,
+                bgColor = if (isPlaying) Color.parseColor("#C84B31") else Color.parseColor("#D8D0C4"),
+                textColor = if (isPlaying) Color.WHITE else Color.parseColor("#4A443F"),
+                textSizePx = 16f,
+                heightPx = 34f
+            )
+
+            val trackPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#1C1C19")
+                textSize = 21f
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            }
+            val artistPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#6E655E")
+                textSize = 16f
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            }
+            val textX = 42f + badgeW + 14f
+            val maxTextW = (596f - textX).coerceAtLeast(120f)
+            val cleanTrack = TextUtils.ellipsize(
+                state.trackTitle.ifBlank { "Now Playing on ViMusic" },
+                trackPaint,
+                maxTextW,
+                TextUtils.TruncateAt.END
+            ).toString()
+            canvas.drawText(cleanTrack, textX, 563f, trackPaint)
+
+            val cleanArtist = TextUtils.ellipsize(
+                state.trackArtist.ifBlank { "Start a Live Blend to invite friends" },
+                artistPaint,
+                maxTextW,
+                TextUtils.TruncateAt.END
+            ).toString()
+            canvas.drawText(cleanArtist, textX, 591f, artistPaint)
+
+            canvas.restore()
+            return bitmap
+        }
+
+        // Full 3-zone Live Blend Dance Floor
         val zoneLabelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = 16f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
@@ -680,10 +855,14 @@ object AnimatedDanceFloorRenderer {
         )
 
         // 4. Dancers
-        val dancers = resolveDancers(state.members, hostName, state.hostAvatar)
-        drawSquareTierDancers(canvas, dancers.filter { it.tier == "hype" }.take(3), 38f, 246f, 408f, "hype", timeSec)
-        drawSquareTierDancers(canvas, dancers.filter { it.tier == "gentle" }.take(3), 270f, 458f, 420f, "gentle", timeSec)
-        drawSquareTierDancers(canvas, dancers.filter { it.tier == "sulk" }.take(2), 480f, 604f, 434f, "sulk", timeSec)
+        val hypeDancers = dancers.filter { it.tier == "hype" }.take(3)
+        drawSquareTierDancers(canvas, hypeDancers, 38f, 246f, 408f, "hype", isPlaying, timeSec)
+        drawSquareTierDancers(canvas, dancers.filter { it.tier == "gentle" }.take(3), 270f, 458f, 420f, "gentle", isPlaying, timeSec)
+        drawSquareTierDancers(canvas, dancers.filter { it.tier == "sulk" }.take(2), 480f, 604f, 434f, "sulk", isPlaying, timeSec)
+
+        if (isPlaying && hypeDancers.isNotEmpty()) {
+            drawHypeSparkles(canvas, 46f, 240f, 185f, timeSec)
+        }
 
         // 5. Footer
         val footerRect = RectF(28f, 520f, 612f, 610f)
@@ -1036,6 +1215,7 @@ object AnimatedDanceFloorRenderer {
         zoneRight: Float,
         footY: Float,
         tier: String,
+        isPlaying: Boolean,
         timeSec: Float
     ) {
         if (dancers.isEmpty()) return
@@ -1066,19 +1246,33 @@ object AnimatedDanceFloorRenderer {
                 "sulk" -> dancer.avatar.copy(armPose = "relaxed", mouth = "smirk")
                 else -> dancer.avatar
             }
-            val pose = if (timeSec > 0f) {
-                computeRigPose(effectiveAvatar.danceStyle, effectiveAvatar.armPose, tier, timeSec + idx * 0.17f, true)
-            } else {
-                RigPose()
-            }
+            val pose = computeRigPose(
+                danceStyle = effectiveAvatar.danceStyle,
+                armPose = effectiveAvatar.armPose,
+                tier = tier,
+                timeSec = timeSec + idx * 0.17f,
+                isPlaying = isPlaying
+            )
 
+            val baseShadowAlpha = if (tier == "hype") 56 else 46
             val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (tier == "hype") Color.argb(56, 166, 51, 27) else Color.argb(46, 28, 28, 25)
+                color = if (tier == "hype") Color.argb(
+                    (baseShadowAlpha * pose.shadowAlphaFactor).toInt().coerceIn(14, 86),
+                    166, 51, 27
+                ) else Color.argb(
+                    (baseShadowAlpha * pose.shadowAlphaFactor).toInt().coerceIn(14, 78),
+                    28, 28, 25
+                )
             }
             val shadowRx = (if (tier == "hype") 24f else 29f) * avatarScale * pose.shadowScaleX
             val shadowRy = 7.5f * avatarScale
             canvas.drawOval(
-                RectF(cx - shadowRx, footY - shadowRy, cx + shadowRx, footY + shadowRy),
+                RectF(
+                    cx + pose.root.dx * avatarScale - shadowRx,
+                    footY - shadowRy,
+                    cx + pose.root.dx * avatarScale + shadowRx,
+                    footY + shadowRy
+                ),
                 shadowPaint
             )
 

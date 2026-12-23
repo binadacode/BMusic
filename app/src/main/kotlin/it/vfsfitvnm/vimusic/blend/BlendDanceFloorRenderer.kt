@@ -87,22 +87,25 @@ object BlendDanceFloorRenderer {
         fallbackHostName: String,
         trackTitle: String,
         hasAlbumArt: Boolean,
-        hostAvatar: AutoAvatarConfig? = null
+        hostAvatar: AutoAvatarConfig? = null,
+        isLiveBlendActive: Boolean = (status != null),
+        trackArtist: String = "",
+        isPlaying: Boolean = false
     ): String {
         val state = toAutoState(
-            isLiveBlendActive = status != null,
+            isLiveBlendActive = isLiveBlendActive,
             status = status,
             fallbackRoomName = fallbackRoomName,
             fallbackHostName = fallbackHostName,
             trackTitle = trackTitle,
-            trackArtist = "",
-            isPlaying = false,
+            trackArtist = trackArtist,
+            isPlaying = isPlaying,
             positionMs = 0L,
             durationMs = 0L,
             albumArt = null,
             hostAvatar = hostAvatar
         )
-        return AnimatedDanceFloorRenderer.buildRenderKey(state, hasAlbumArt = hasAlbumArt)
+        return "${AnimatedDanceFloorRenderer.buildRenderKey(state, hasAlbumArt = hasAlbumArt)}#$trackArtist#$isPlaying"
     }
 
     fun render(
@@ -112,21 +115,29 @@ object BlendDanceFloorRenderer {
         trackTitle: String,
         albumArt: Bitmap? = null,
         sizePx: Int = 640,
-        hostAvatar: AutoAvatarConfig? = null
+        hostAvatar: AutoAvatarConfig? = null,
+        isLiveBlendActive: Boolean = true,
+        trackArtist: String = "",
+        isPlaying: Boolean = false,
+        timeSec: Float = 0f
     ): Bitmap {
         val state = toAutoState(
-            isLiveBlendActive = true,
+            isLiveBlendActive = isLiveBlendActive,
             status = status,
             fallbackRoomName = fallbackRoomName,
             fallbackHostName = fallbackHostName,
             trackTitle = trackTitle,
-            trackArtist = "",
-            isPlaying = false,
+            trackArtist = trackArtist,
+            isPlaying = isPlaying,
             positionMs = 0L,
             durationMs = 0L,
             albumArt = albumArt,
             hostAvatar = hostAvatar
         )
-        return AnimatedDanceFloorRenderer.renderSquareCard(state = state, sizePx = sizePx)
+        return AnimatedDanceFloorRenderer.renderSquareCard(
+            state = state,
+            sizePx = sizePx,
+            timeSec = timeSec
+        )
     }
 }
