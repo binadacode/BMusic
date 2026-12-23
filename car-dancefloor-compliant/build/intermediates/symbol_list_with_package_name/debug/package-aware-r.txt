@@ -1,2 +1,0 @@
-it.vfsfitvnm.vimusic.car.compliant
-xml automotive_app_desc

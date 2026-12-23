@@ -167,7 +167,7 @@ fun HostAvatarCustomizerDialog(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     BasicText(
-                        text = "Dances on Android Auto & syncs to Live Blend",
+                        text = "Syncs your 3D character to Live Blend",
                         style = typography.xxs.secondary
                     )
                 }

@@ -92,12 +92,6 @@ dependencies {
     implementation(projects.kugou)
 
     implementation(projects.autoContract)
-    val autoMode = (findProperty("vimusic.androidAutoMode") as? String ?: "surface").trim()
-    when {
-        autoMode.equals("surface", ignoreCase = true) -> implementation(projects.carDancefloorSurface)
-        autoMode.equals("compliant", ignoreCase = true) -> implementation(projects.carDancefloorCompliant)
-        else -> error("Unknown vimusic.androidAutoMode='$autoMode'. Expected 'surface' or 'compliant'.")
-    }
 
     coreLibraryDesugaring(libs.desugaring)
 

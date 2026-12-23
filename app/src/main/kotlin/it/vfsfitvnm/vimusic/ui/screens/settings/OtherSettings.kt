@@ -40,7 +40,6 @@ import it.vfsfitvnm.vimusic.LocalPlayerAwareWindowInsets
 import it.vfsfitvnm.vimusic.blend.BlendApiClient
 import it.vfsfitvnm.vimusic.blend.BlendHostAvatarCatalog
 import it.vfsfitvnm.vimusic.blend.BlendHostAvatarStore
-import it.vfsfitvnm.vimusic.car.AutoDanceFloorRuntime
 import it.vfsfitvnm.vimusic.car.contract.AnimatedDanceFloorRenderer
 import it.vfsfitvnm.vimusic.query
 import it.vfsfitvnm.vimusic.service.PlayerMediaBrowserService
@@ -49,7 +48,6 @@ import it.vfsfitvnm.vimusic.ui.components.themed.HostAvatarCanvas
 import it.vfsfitvnm.vimusic.ui.components.themed.HostAvatarCustomizerDialog
 import it.vfsfitvnm.vimusic.ui.components.themed.TextFieldDialog
 import it.vfsfitvnm.vimusic.ui.styling.LocalAppearance
-import it.vfsfitvnm.vimusic.utils.autoDanceFloorArtworkKey
 import it.vfsfitvnm.vimusic.utils.blendHostAvatarKey
 import it.vfsfitvnm.vimusic.utils.blendHostNameKey
 import it.vfsfitvnm.vimusic.utils.blendServerUrlKey
@@ -90,20 +88,7 @@ fun OtherSettings() {
         )
     }
 
-    var isCarDanceFloorEnabled by remember {
-        mutableStateOf(
-            value = AutoDanceFloorRuntime.isCarAppEnabled(context),
-            policy = object : SnapshotMutationPolicy<Boolean> {
-                override fun equivalent(a: Boolean, b: Boolean): Boolean {
-                    AutoDanceFloorRuntime.setCarAppEnabled(context, b)
-                    return a == b
-                }
-            }
-        )
-    }
-
     var isInvincibilityEnabled by rememberPreference(isInvincibilityEnabledKey, false)
-    var isAutoDanceFloorArtworkEnabled by rememberPreference(autoDanceFloorArtworkKey, false)
 
     var isIgnoringBatteryOptimizations by remember {
         mutableStateOf(context.isIgnoringBatteryOptimizations)
@@ -185,26 +170,6 @@ fun OtherSettings() {
             isChecked = isAndroidAutoEnabled,
             onCheckedChange = { isAndroidAutoEnabled = it }
         )
-
-        SwitchSettingEntry(
-            title = "Dance Floor in Media Card",
-            text = "Replace album art with animated 3D Dance Floor in Android Auto (off = normal song artwork)",
-            isChecked = isAutoDanceFloorArtworkEnabled,
-            onCheckedChange = { isAutoDanceFloorArtworkEnabled = it }
-        )
-
-        if (AutoDanceFloorRuntime.isCarAppToggleable) {
-            SwitchSettingEntry(
-                title = "3D Dance Floor Car App",
-                text = "Fullscreen 3D stage in Navigation slot (replaces split-screen media card alongside Maps while enabled; reconnect Android Auto after changing)",
-                isChecked = isCarDanceFloorEnabled,
-                onCheckedChange = { isCarDanceFloorEnabled = it }
-            )
-        } else {
-            SettingsDescription(
-                text = "Android Auto Dance Floor mode: ${AutoDanceFloorRuntime.mode.displayName}"
-            )
-        }
 
         SettingsGroupSpacer()
 

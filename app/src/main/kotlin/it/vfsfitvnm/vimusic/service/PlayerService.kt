@@ -99,9 +99,6 @@ import it.vfsfitvnm.vimusic.blend.BlendLiveStatusDto
 import it.vfsfitvnm.vimusic.blend.BlendNowPlayingPayload
 import it.vfsfitvnm.vimusic.blend.BlendPickerStore
 import it.vfsfitvnm.vimusic.blend.BlendUpNextTrackDto
-import it.vfsfitvnm.vimusic.car.contract.AutoDanceFloorBridge
-import it.vfsfitvnm.vimusic.car.contract.AutoDanceFloorState
-import it.vfsfitvnm.vimusic.car.contract.AutoTransportController
 import it.vfsfitvnm.vimusic.enums.ExoPlayerDiskCacheMaxSize
 import it.vfsfitvnm.vimusic.enums.LiveUpdateIconStyle
 import it.vfsfitvnm.vimusic.enums.LiveUpdatePillStyle
@@ -114,7 +111,6 @@ import it.vfsfitvnm.vimusic.utils.TimerJob
 import it.vfsfitvnm.vimusic.utils.YouTubeRadio
 import it.vfsfitvnm.vimusic.utils.activityPendingIntent
 import it.vfsfitvnm.vimusic.utils.asMediaItem
-import it.vfsfitvnm.vimusic.utils.autoDanceFloorArtworkKey
 import it.vfsfitvnm.vimusic.utils.blendHostAvatarKey
 import it.vfsfitvnm.vimusic.utils.blendHostNameKey
 import it.vfsfitvnm.vimusic.utils.broadCastPendingIntent
@@ -197,8 +193,6 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     }
 
     private var isMediaBrowserConnected = false
-    private var isCarMediaClientConnected = false
-    private var isAutoDanceFloorArtworkEnabled = false
 
     private var notificationManager: NotificationManager? = null
 
@@ -218,11 +212,6 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     private val _liveBlendStatus = MutableStateFlow<BlendLiveStatusDto?>(null)
     private var blendLiveSyncJob: Job? = null
     private var blendLiveHeartbeatJob: Job? = null
-    private var blendDanceFloorRenderJob: Job? = null
-    private var danceFloorAnimationJob: Job? = null
-    private var danceFloorAnimTimeSec: Float = 0f
-    private var blendDanceFloorBitmap: Bitmap? = null
-    private var lastBlendDanceFloorRenderKey: String? = null
     private var lastBlendSkippedTrackId: String? = null
     private var lastBlendPushAtMs: Long = 0L
 
@@ -351,7 +340,6 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         val preferences = preferences
         isPersistentQueueEnabled = preferences.getBoolean(persistentQueueKey, false)
         isInvincibilityEnabled = preferences.getBoolean(isInvincibilityEnabledKey, false)
-        isAutoDanceFloorArtworkEnabled = preferences.getBoolean(autoDanceFloorArtworkKey, false)
         isShowingThumbnailInLockscreen =
             preferences.getBoolean(isShowingThumbnailInLockscreenKey, false)
         isLiveUpdatesEnabled = preferences.getBoolean(liveUpdatesEnabledKey, true)
@@ -479,49 +467,6 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
 
         maybeResumePlaybackWhenDeviceConnected()
-
-        AutoDanceFloorBridge.registerTransportController(object : AutoTransportController {
-            override fun togglePlayPause() {
-                handler.post {
-                    if (player.shouldBePlaying) {
-                        player.pause()
-                    } else {
-                        if (player.playbackState == Player.STATE_IDLE) {
-                            player.prepare()
-                        } else if (player.playbackState == Player.STATE_ENDED && player.mediaItemCount > 0) {
-                            player.seekToDefaultPosition(0)
-                        }
-                        player.play()
-                    }
-                    publishAutoDanceFloorState()
-                }
-            }
-
-            override fun skipToNext() {
-                handler.post {
-                    if (player.mediaItemCount > 0) {
-                        if (player.playbackState == Player.STATE_IDLE) {
-                            player.prepare()
-                        }
-                        runCatching { player.forceSeekToNext() }
-                        publishAutoDanceFloorState()
-                    }
-                }
-            }
-
-            override fun skipToPrevious() {
-                handler.post {
-                    if (player.mediaItemCount > 0) {
-                        if (player.playbackState == Player.STATE_IDLE) {
-                            player.prepare()
-                        }
-                        runCatching { player.forceSeekToPrevious() }
-                        publishAutoDanceFloorState()
-                    }
-                }
-            }
-        })
-        publishAutoDanceFloorState()
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -533,13 +478,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
     override fun onDestroy() {
         maybeSavePlayerQueue()
-        danceFloorAnimationJob?.cancel()
-        danceFloorAnimationJob = null
-        blendDanceFloorRenderJob?.cancel()
-        blendDanceFloorRenderJob = null
         stopLiveBlendSessionInternal(clearRemote = false)
-        AutoDanceFloorBridge.registerTransportController(null)
-        AutoDanceFloorBridge.updateState(AutoDanceFloorState())
 
         preferences.unregisterOnSharedPreferenceChangeListener(this)
 
@@ -875,11 +814,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
     }
 
-    private fun shouldRenderDanceFloorArtwork(): Boolean =
-        player.currentMediaItem != null &&
-            (activeLiveBlendRoom != null || (isAutoDanceFloorArtworkEnabled && isCarMediaClientConnected))
-
-    private fun updateMediaSessionMetadata(publishAutoState: Boolean = true) {
+    private fun updateMediaSessionMetadata() {
         val currentMediaItem = player.currentMediaItem
         val artworkUri = currentMediaItem?.mediaMetadata?.artworkUri
         if (artworkUri != null && artworkUri != bitmapProvider.lastUri) {
@@ -890,12 +825,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         val liveRoom = activeLiveBlendRoom
         val liveStatus = _liveBlendStatus.value
-        val useDanceFloorArtwork = shouldRenderDanceFloorArtwork() && blendDanceFloorBitmap != null
         val shouldIncludeArtworkBitmap =
-            useDanceFloorArtwork || isAtLeastAndroid13 || isShowingThumbnailInLockscreen || isMediaBrowserConnected
-        val artworkBitmap = if (useDanceFloorArtwork) {
-            blendDanceFloorBitmap
-        } else if (shouldIncludeArtworkBitmap && currentMediaItem != null) {
+            isAtLeastAndroid13 || isShowingThumbnailInLockscreen || isMediaBrowserConnected
+        val artworkBitmap = if (shouldIncludeArtworkBitmap && currentMediaItem != null) {
             bitmapProvider.bitmap
         } else {
             null
@@ -914,14 +846,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 .putBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON, artworkBitmap)
         }
 
-        // Omit raw cover URI when showing Dance Floor bitmap so Android Auto does not
-        // fetch and overwrite our Dance Floor card with the YouTube thumbnail URL.
-        if (!useDanceFloorArtwork) {
-            artworkUri?.toString()?.let { uriString ->
-                metadataBuilder
-                    .putString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI, uriString)
-                    .putString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI, uriString)
-            }
+        artworkUri?.toString()?.let { uriString ->
+            metadataBuilder
+                .putString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI, uriString)
+                .putString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI, uriString)
         }
 
         val baseTitle = player.mediaMetadata.title?.toString().orEmpty()
@@ -961,9 +889,6 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
 
         mediaSession.setMetadata(metadataBuilder.build())
-        if (publishAutoState) {
-            publishAutoDanceFloorState()
-        }
     }
 
     private fun updateMediaSessionPlaybackState() {
@@ -1085,141 +1010,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
     }
 
-    private fun publishAutoDanceFloorState() {
-        val status = _liveBlendStatus.value
-        val fallbackRoomName = activeLiveBlendRoomName ?: "ViMusic Dance Floor"
-        val fallbackHostName = preferences.getString(blendHostNameKey, "Host")?.trim().orEmpty().ifEmpty { "Host" }
-        val hostAvatar = BlendHostAvatarStore.loadCustomHostAvatar(preferences)
-        val trackTitle = player.mediaMetadata.title?.toString()?.trim().orEmpty()
-        val trackArtist = player.mediaMetadata.artist?.toString()?.trim().orEmpty()
-        val albumArt = bitmapProvider.lastBitmap?.takeIf { !it.isRecycled }
-        val durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
-        val positionMs = player.currentPosition.coerceAtLeast(0L)
-
-        AutoDanceFloorBridge.updateState(
-            BlendDanceFloorRenderer.toAutoState(
-                isLiveBlendActive = activeLiveBlendRoom != null,
-                status = status,
-                fallbackRoomName = fallbackRoomName,
-                fallbackHostName = fallbackHostName,
-                trackTitle = trackTitle,
-                trackArtist = trackArtist,
-                isPlaying = player.shouldBePlaying,
-                positionMs = positionMs,
-                durationMs = durationMs,
-                albumArt = albumArt,
-                hostAvatar = hostAvatar
-            )
-        )
-    }
-
-    private fun syncDanceFloorAnimationLoop() {
-        val shouldAnimate = shouldRenderDanceFloorArtwork() && player.isPlaying
-        if (!shouldAnimate) {
-            danceFloorAnimationJob?.cancel()
-            danceFloorAnimationJob = null
-            return
-        }
-        if (danceFloorAnimationJob?.isActive == true) return
-        danceFloorAnimationJob = coroutineScope.launch(Dispatchers.Main) {
-            while (isActive && shouldRenderDanceFloorArtwork() && player.isPlaying) {
-                delay(DanceFloorArtworkFrameIntervalMs)
-                if (!shouldRenderDanceFloorArtwork() || !player.isPlaying) break
-                danceFloorAnimTimeSec += DanceFloorArtworkFrameStepSec
-                if (danceFloorAnimTimeSec > 3600f) {
-                    danceFloorAnimTimeSec %= 60f
-                }
-                refreshBlendDanceFloorArtwork(force = true, animatedFrame = true)
-            }
-        }
-    }
-
-    private fun refreshBlendDanceFloorArtwork(
-        force: Boolean = false,
-        animatedFrame: Boolean = false
-    ) {
-        if (!shouldRenderDanceFloorArtwork()) {
-            danceFloorAnimationJob?.cancel()
-            danceFloorAnimationJob = null
-            blendDanceFloorRenderJob?.cancel()
-            blendDanceFloorRenderJob = null
-            val hadBitmap = blendDanceFloorBitmap != null
-            blendDanceFloorBitmap = null
-            lastBlendDanceFloorRenderKey = null
-            if (hadBitmap || force) {
-                updateMediaSessionMetadata()
-            }
-            return
-        }
-
-        val liveRoom = activeLiveBlendRoom
-        val isLiveBlend = liveRoom != null
-        val status = if (isLiveBlend) _liveBlendStatus.value else null
-        val fallbackRoomName = if (isLiveBlend) {
-            activeLiveBlendRoomName ?: "Live Blend"
-        } else {
-            "ViMusic Dance Floor"
-        }
-        val fallbackHostName = preferences.getString(blendHostNameKey, "Host")?.trim().orEmpty().ifEmpty { "Host" }
-        val hostAvatar = BlendHostAvatarStore.loadCustomHostAvatar(preferences)
-        val trackTitle = player.mediaMetadata.title?.toString()?.trim().orEmpty()
-        val trackArtist = player.mediaMetadata.artist?.toString()?.trim().orEmpty()
-        val isPlaying = player.shouldBePlaying
-        val albumArt = bitmapProvider.lastBitmap?.takeIf { !it.isRecycled }
-        val renderKey = BlendDanceFloorRenderer.buildRenderKey(
-            status = status,
-            fallbackRoomName = fallbackRoomName,
-            fallbackHostName = fallbackHostName,
-            trackTitle = trackTitle,
-            hasAlbumArt = albumArt != null,
-            hostAvatar = hostAvatar,
-            isLiveBlendActive = isLiveBlend,
-            trackArtist = trackArtist,
-            isPlaying = isPlaying
-        )
-        if (!animatedFrame && !force && renderKey == lastBlendDanceFloorRenderKey && blendDanceFloorBitmap != null) {
-            syncDanceFloorAnimationLoop()
-            return
-        }
-
-        val frameTimeSec = if (isPlaying) danceFloorAnimTimeSec else 0f
-        val sizePx = if (isCarMediaClientConnected && isPlaying) 480 else 640
-
-        blendDanceFloorRenderJob?.cancel()
-        blendDanceFloorRenderJob = coroutineScope.launch(Dispatchers.Default) {
-            val rendered = runCatching {
-                BlendDanceFloorRenderer.render(
-                    status = status,
-                    fallbackRoomName = fallbackRoomName,
-                    fallbackHostName = fallbackHostName,
-                    trackTitle = trackTitle,
-                    albumArt = albumArt,
-                    sizePx = sizePx,
-                    hostAvatar = hostAvatar,
-                    isLiveBlendActive = isLiveBlend,
-                    trackArtist = trackArtist,
-                    isPlaying = isPlaying,
-                    timeSec = frameTimeSec
-                )
-            }.getOrNull() ?: return@launch
-
-            withContext(Dispatchers.Main) {
-                if (!shouldRenderDanceFloorArtwork()) return@withContext
-                if (isLiveBlend && activeLiveBlendRoom?.roomCode != liveRoom?.roomCode) return@withContext
-                blendDanceFloorBitmap = rendered
-                lastBlendDanceFloorRenderKey = renderKey
-                updateMediaSessionMetadata(publishAutoState = !animatedFrame)
-                syncDanceFloorAnimationLoop()
-            }
-        }
-    }
-
     private fun maybeShowSongCoverInLockScreen() {
-        if (shouldRenderDanceFloorArtwork()) {
-            refreshBlendDanceFloorArtwork(force = true)
-        } else {
-            updateMediaSessionMetadata()
-        }
+        updateMediaSessionMetadata()
     }
 
     @SuppressLint("NewApi")
@@ -1290,15 +1082,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             events.containsAny(Player.EVENT_MEDIA_METADATA_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)
         ) {
             updateMediaSessionMetadata()
-            if (shouldRenderDanceFloorArtwork() &&
-                events.containsAny(Player.EVENT_MEDIA_METADATA_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)
-            ) {
-                refreshBlendDanceFloorArtwork(force = false)
-            }
         }
 
         updateMediaSessionPlaybackState()
-        publishAutoDanceFloorState()
 
         if (events.containsAny(
                 Player.EVENT_PLAYBACK_STATE_CHANGED,
@@ -1309,11 +1095,6 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         ) {
             if (player.playbackState == Player.STATE_READY && player.playerError == null) {
                 lastAutoRecoveryMediaId = null
-            }
-            if (shouldRenderDanceFloorArtwork()) {
-                refreshBlendDanceFloorArtwork(force = false)
-            } else {
-                syncDanceFloorAnimationLoop()
             }
             syncPlaybackNotifications(forceLiveUpdate = true)
             scheduleLiveBlendPush(force = false)
@@ -1328,7 +1109,6 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         activeLiveBlendRoom = room
         _activeLiveBlendPlaylistId.value = room.playlistId
         lastBlendSkippedTrackId = null
-        lastBlendDanceFloorRenderKey = null
 
         coroutineScope.launch(Dispatchers.IO) {
             val playlistName = runCatching { Database.playlistOnce(room.playlistId)?.name }.getOrNull()
@@ -1336,13 +1116,13 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             withContext(Dispatchers.Main) {
                 if (activeLiveBlendRoom?.roomCode == room.roomCode) {
                     activeLiveBlendRoomName = playlistName ?: "Live Blend"
-                    refreshBlendDanceFloorArtwork(force = true)
+                    updateMediaSessionMetadata()
                     scheduleLiveBlendPush(force = true)
                 }
             }
         }
 
-        refreshBlendDanceFloorArtwork(force = true)
+        updateMediaSessionMetadata()
         scheduleLiveBlendPush(force = true)
 
         blendLiveHeartbeatJob?.cancel()
@@ -1368,17 +1148,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         blendLiveHeartbeatJob = null
         blendLiveSyncJob?.cancel()
         blendLiveSyncJob = null
-        blendDanceFloorRenderJob?.cancel()
-        blendDanceFloorRenderJob = null
-        blendDanceFloorBitmap = null
-        lastBlendDanceFloorRenderKey = null
-        if (shouldRenderDanceFloorArtwork()) {
-            refreshBlendDanceFloorArtwork(force = true)
-        } else {
-            danceFloorAnimationJob?.cancel()
-            danceFloorAnimationJob = null
-            updateMediaSessionMetadata()
-        }
+        updateMediaSessionMetadata()
 
         if (clearRemote && room != null && !room.hostSecret.isNullOrBlank()) {
             coroutineScope.launch(Dispatchers.IO) {
@@ -1476,8 +1246,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                         if (status.roomName.isNotBlank()) {
                             activeLiveBlendRoomName = status.roomName
                         }
-                        publishAutoDanceFloorState()
-                        refreshBlendDanceFloorArtwork(force = false)
+                        updateMediaSessionMetadata()
                     }
                 }
                 val skipTrackId = status.shouldSkipTrackId
@@ -1566,14 +1335,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             }
 
             blendHostAvatarKey, blendHostNameKey -> {
-                publishAutoDanceFloorState()
-                refreshBlendDanceFloorArtwork(force = true)
                 scheduleLiveBlendPush(force = true)
-            }
-
-            autoDanceFloorArtworkKey -> {
-                isAutoDanceFloorArtworkEnabled = sharedPreferences.getBoolean(key, false)
-                refreshBlendDanceFloorArtwork(force = true)
             }
         }
     }
@@ -2312,14 +2074,6 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             }
         }
 
-        fun setCarMediaClientConnected(connected: Boolean) {
-            handler.post {
-                if (isCarMediaClientConnected == connected) return@post
-                isCarMediaClientConnected = connected
-                refreshBlendDanceFloorArtwork(force = true)
-            }
-        }
-
         fun prepareOrLoadDefault() {
             loadDefaultQueue(playWhenReady = false)
         }
@@ -2489,8 +2243,6 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         const val LiveUpdateAnimationIntervalMs = 750L
         const val LiveUpdateProgressIntervalMs = 2_500L
         const val LiveUpdatePausedTimeoutMs = 120_000L
-        const val DanceFloorArtworkFrameIntervalMs = 750L
-        const val DanceFloorArtworkFrameStepSec = 0.42f
 
         const val StreamChunkLength = ChunkedDataSource.DEFAULT_CHUNK_SIZE
         const val CacheMetaItagKey = "vimusic_itag"

@@ -4,8 +4,8 @@
 4
 5    <uses-sdk
 6        android:minSdkVersion="21"
-6-->D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest18051326447416119395.xml
+6-->D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest6257382894245174466.xml
 7        android:targetSdkVersion="33" />
-7-->D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest18051326447416119395.xml
+7-->D:\OneDrive - University of Westminster\Documents\GitHub\ViMusic\auto-contract\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest6257382894245174466.xml
 8
 9</manifest>

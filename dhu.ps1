@@ -1,6 +1,7 @@
 param(
     [switch]$Build,
-    [string]$Device
+    [string]$Device,
+    [string]$Config
 )
 
 $ErrorActionPreference = "Stop"
@@ -130,5 +131,36 @@ if ($mediaServices -notmatch "it\.vfsfitvnm\.vimusic") {
     Write-Warning "ViMusic PlayerMediaBrowserService is currently disabled. Turn on Settings -> Other -> Android Auto inside ViMusic."
 }
 
+$dhuArgs = @()
+if ($Config) {
+    $dhuDir = Split-Path -Parent $dhuPath
+    $builtinConfigs = @{
+        "atto3"         = Join-Path $PSScriptRoot "dhu-configs\byd-atto-3.ini"
+        "byd-atto-3"    = Join-Path $PSScriptRoot "dhu-configs\byd-atto-3.ini"
+        "atto3-15"      = Join-Path $PSScriptRoot "dhu-configs\byd-atto-3-15.ini"
+        "byd-atto-3-15" = Join-Path $PSScriptRoot "dhu-configs\byd-atto-3-15.ini"
+        "default"       = Join-Path $dhuDir "config\default.ini"
+        "6in"           = Join-Path $dhuDir "config\default_6in.ini"
+        "720p"          = Join-Path $dhuDir "config\default_720p.ini"
+        "1080p"         = Join-Path $dhuDir "config\default_1080p.ini"
+        "wide"          = Join-Path $dhuDir "config\default_wide.ini"
+    }
+
+    $presetKey = $Config.ToLowerInvariant()
+    if ($builtinConfigs.ContainsKey($presetKey)) {
+        $resolvedConfig = $builtinConfigs[$presetKey]
+    } else {
+        $resolvedConfig = $Config
+    }
+
+    if (-not (Test-Path $resolvedConfig)) {
+        Write-Error "DHU config not found: $resolvedConfig. Valid presets: atto3, atto3-15, default, 6in, 720p, 1080p, wide, or a path to an .ini file."
+        exit 1
+    }
+
+    $dhuArgs += @("-c", (Resolve-Path $resolvedConfig).Path)
+    Write-Host "Using DHU config: $resolvedConfig" -ForegroundColor Cyan
+}
+
 Write-Host "Launching Desktop Head Unit..." -ForegroundColor Green
-& $dhuPath
+& $dhuPath @dhuArgs

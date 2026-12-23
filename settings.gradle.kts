@@ -49,10 +49,6 @@ dependencyResolutionManagement {
 
             library("palette", "androidx.palette", "palette").version("1.0.0")
 
-            version("car-app", "1.3.0-rc01")
-            library("car-app", "androidx.car.app", "app").versionRef("car-app")
-            library("car-app-projected", "androidx.car.app", "app-projected").versionRef("car-app")
-
             library("desugaring", "com.android.tools", "desugar_jdk_libs").version("1.1.5")
         }
 
@@ -65,8 +61,6 @@ dependencyResolutionManagement {
 rootProject.name = "ViMusic"
 include(":app")
 include(":auto-contract")
-include(":car-dancefloor-surface")
-include(":car-dancefloor-compliant")
 include(":compose-routing")
 include(":compose-reordering")
 include(":compose-persist")

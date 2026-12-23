@@ -210,7 +210,7 @@ fun HomePlaylists(
                                     MenuEntry(
                                         icon = R.drawable.person,
                                         text = "Customize host avatar",
-                                        secondaryText = "Set your 3D character for Android Auto & Live Blend",
+                                        secondaryText = "Set your 3D character for Live Blend",
                                         onClick = {
                                             menuState.hide()
                                             isCustomizingHostAvatar = true

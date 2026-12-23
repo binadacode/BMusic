@@ -47,7 +47,6 @@ const val liveUpdateIconStyleKey = "liveUpdateIconStyle"
 const val blendServerUrlKey = "blendServerUrl"
 const val blendHostNameKey = "blendHostName"
 const val blendHostAvatarKey = "blendHostAvatar"
-const val autoDanceFloorArtworkKey = "autoDanceFloorArtwork"
 
 inline fun <reified T : Enum<T>> SharedPreferences.getEnum(
     key: String,

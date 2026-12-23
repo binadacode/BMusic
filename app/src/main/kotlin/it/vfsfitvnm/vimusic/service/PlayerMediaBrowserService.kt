@@ -86,7 +86,6 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
 
     private var bound = false
     private var isBindingRequested = false
-    private var isCarClientConnected = false
     private var playerBinder: PlayerService.Binder? = null
 
     override fun onCreate() {
@@ -95,15 +94,11 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
-        isCarClientConnected = false
-        playerBinder?.setCarMediaClientConnected(false)
         playerBinder?.setMediaBrowserConnected(false)
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
-        isCarClientConnected = false
-        playerBinder?.setCarMediaClientConnected(false)
         playerBinder?.setMediaBrowserConnected(false)
         if (bound || isBindingRequested) {
             runCatching { unbindService(this) }
@@ -132,15 +127,10 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
             }
             service.mediaSession.setCallback(SessionCallback(service))
             service.setMediaBrowserConnected(true)
-            if (isCarClientConnected) {
-                service.setCarMediaClientConnected(true)
-            }
         }
     }
 
     override fun onServiceDisconnected(name: ComponentName) {
-        isCarClientConnected = false
-        playerBinder?.setCarMediaClientConnected(false)
         playerBinder?.setMediaBrowserConnected(false)
         playerBinder = null
         bound = false
@@ -167,11 +157,6 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
     ): BrowserRoot? {
         if (!isClientAllowed(clientPackageName, clientUid)) {
             return null
-        }
-
-        if (clientPackageName in CAR_CLIENT_PACKAGES) {
-            isCarClientConnected = true
-            playerBinder?.setCarMediaClientConnected(true)
         }
 
         ensurePlayerServiceBound()
@@ -1292,14 +1277,6 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
             "com.google.android.gms.car.media.ALWAYS_RESERVE_SPACE_FOR.ACTION_SKIP_TO_PREVIOUS"
         const val EXTRA_CAR_RESERVE_SLOT_SKIP_TO_NEXT =
             "com.google.android.gms.car.media.ALWAYS_RESERVE_SPACE_FOR.ACTION_SKIP_TO_NEXT"
-
-        val CAR_CLIENT_PACKAGES = setOf(
-            "com.google.android.projection.gearhead",
-            "com.google.android.apps.maps",
-            "com.google.android.carassistant",
-            "com.android.car.media",
-            "com.google.android.auto.test"
-        )
 
         val ALLOWED_CLIENT_PACKAGES = setOf(
             "com.google.android.projection.gearhead",
