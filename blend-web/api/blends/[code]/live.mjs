@@ -35,12 +35,11 @@ export default async function handler(req, res) {
       const body = (await readJsonBody(req)) || {};
       const action = String(body.action || "").trim().toLowerCase();
 
-      if (action === "presence" || action === "avatar") {
+      if (action === "presence") {
         const hostSecret = getHeader(req, "x-host-secret");
         const result = await upsertRoomMember(code, {
           clientId: body.clientId,
           displayName: body.displayName,
-          avatar: body.avatar,
           hostSecret,
         });
         if (result.error === "not_found") {
@@ -50,7 +49,7 @@ export default async function handler(req, res) {
           return sendJson(res, 400, { error: "Valid clientId is required." });
         }
         if (result.error === "forbidden") {
-          return sendJson(res, 403, { error: "Only the blend host can update the host avatar." });
+          return sendJson(res, 403, { error: "Only the blend host can update host presence." });
         }
         return sendJson(res, 200, result.live);
       }
@@ -59,7 +58,6 @@ export default async function handler(req, res) {
         const result = await setRoomVote(code, {
           clientId: body.clientId,
           displayName: body.displayName,
-          avatar: body.avatar,
           trackKey: body.trackKey,
           vote: body.vote,
         });
@@ -77,14 +75,12 @@ export default async function handler(req, res) {
 
       if (action === "playback") {
         const hostSecret = getHeader(req, "x-host-secret");
-        const hasHostAvatar = Object.prototype.hasOwnProperty.call(body, "hostAvatar");
         const result = await updateHostPlayback(
           code,
           hostSecret,
           body.nowPlaying ?? null,
           {
             hostName: body.hostName,
-            hostAvatar: hasHostAvatar ? body.hostAvatar : undefined,
           }
         );
         if (result.error === "not_found") {
@@ -97,7 +93,7 @@ export default async function handler(req, res) {
       }
 
       return sendJson(res, 400, {
-        error: "Unsupported live action. Use 'presence', 'avatar', 'vote', or 'playback'.",
+        error: "Unsupported live action. Use 'presence', 'vote', or 'playback'.",
       });
     }
 

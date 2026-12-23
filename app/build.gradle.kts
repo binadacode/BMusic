@@ -91,8 +91,6 @@ dependencies {
     implementation(projects.innertube)
     implementation(projects.kugou)
 
-    implementation(projects.autoContract)
-
     coreLibraryDesugaring(libs.desugaring)
 
     testImplementation(testLibs.junit)

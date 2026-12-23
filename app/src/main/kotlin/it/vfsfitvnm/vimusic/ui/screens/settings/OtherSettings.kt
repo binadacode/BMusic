@@ -11,17 +11,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SnapshotMutationPolicy
@@ -31,27 +27,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import it.vfsfitvnm.vimusic.Database
 import it.vfsfitvnm.vimusic.LocalPlayerAwareWindowInsets
 import it.vfsfitvnm.vimusic.blend.BlendApiClient
-import it.vfsfitvnm.vimusic.blend.BlendHostAvatarCatalog
-import it.vfsfitvnm.vimusic.blend.BlendHostAvatarStore
-import it.vfsfitvnm.vimusic.car.contract.AnimatedDanceFloorRenderer
 import it.vfsfitvnm.vimusic.query
 import it.vfsfitvnm.vimusic.service.PlayerMediaBrowserService
 import it.vfsfitvnm.vimusic.ui.components.themed.Header
-import it.vfsfitvnm.vimusic.ui.components.themed.HostAvatarCanvas
-import it.vfsfitvnm.vimusic.ui.components.themed.HostAvatarCustomizerDialog
 import it.vfsfitvnm.vimusic.ui.components.themed.TextFieldDialog
 import it.vfsfitvnm.vimusic.ui.styling.LocalAppearance
-import it.vfsfitvnm.vimusic.utils.blendHostAvatarKey
 import it.vfsfitvnm.vimusic.utils.blendHostNameKey
 import it.vfsfitvnm.vimusic.utils.blendServerUrlKey
-import it.vfsfitvnm.vimusic.utils.preferences
 import it.vfsfitvnm.vimusic.utils.isAtLeastAndroid12
 import it.vfsfitvnm.vimusic.utils.isAtLeastAndroid6
 import it.vfsfitvnm.vimusic.utils.isIgnoringBatteryOptimizations
@@ -102,11 +88,9 @@ fun OtherSettings() {
     var pauseSearchHistory by rememberPreference(pauseSearchHistoryKey, false)
     var blendServerUrl by rememberPreference(blendServerUrlKey, BlendApiClient.DEFAULT_SERVER_URL)
     var blendHostName by rememberPreference(blendHostNameKey, "Host")
-    var blendHostAvatarRaw by rememberPreference(blendHostAvatarKey, "")
 
     var isEditingBlendServer by remember { mutableStateOf(false) }
     var isEditingBlendHostName by remember { mutableStateOf(false) }
-    var isCustomizingHostAvatar by remember { mutableStateOf(false) }
 
     if (isEditingBlendServer) {
         TextFieldDialog(
@@ -129,16 +113,6 @@ fun OtherSettings() {
             onDismiss = { isEditingBlendHostName = false },
             onDone = { text ->
                 blendHostName = text.trim().ifEmpty { "Host" }
-            }
-        )
-    }
-
-    if (isCustomizingHostAvatar) {
-        HostAvatarCustomizerDialog(
-            onDismiss = { isCustomizingHostAvatar = false },
-            onSaved = {
-                blendHostName = context.preferences.getString(blendHostNameKey, "Host")?.trim().orEmpty().ifEmpty { "Host" }
-                blendHostAvatarRaw = context.preferences.getString(blendHostAvatarKey, "").orEmpty()
             }
         )
     }
@@ -255,43 +229,6 @@ fun OtherSettings() {
             title = "Your display name",
             text = blendHostName.ifBlank { "Host" },
             onClick = { isEditingBlendHostName = true }
-        )
-
-        val customHostAvatar = remember(blendHostAvatarRaw) {
-            BlendHostAvatarStore.deserialize(blendHostAvatarRaw)
-        }
-        val previewHostAvatar = remember(customHostAvatar, blendHostName) {
-            customHostAvatar ?: AnimatedDanceFloorRenderer.createDeterministicAvatar(
-                blendHostName.ifBlank { "Host" },
-                0
-            )
-        }
-
-        SettingsEntry(
-            title = "Your host avatar",
-            text = if (customHostAvatar != null) {
-                "Custom • ${BlendHostAvatarCatalog.danceLabel(customHostAvatar.danceStyle)}"
-            } else {
-                "Default • Tap to customize 3D character"
-            },
-            onClick = { isCustomizingHostAvatar = true },
-            trailingContent = {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFFF6F1E9))
-                        .border(1.dp, Color(0xFFDDD5C9), RoundedCornerShape(10.dp))
-                        .padding(2.dp)
-                ) {
-                    HostAvatarCanvas(
-                        avatar = previewHostAvatar,
-                        animate = false,
-                        showPedestal = false,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            }
         )
     }
 }

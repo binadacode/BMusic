@@ -63,33 +63,9 @@ data class BlendNowPlayingPayload(
     val upNext: List<BlendUpNextTrackDto> = emptyList()
 )
 
-data class BlendAvatarDto(
-    val headShape: String = "round",
-    val skin: String = "peach",
-    val ears: String = "none",
-    val hairStyle: String = "wavy",
-    val hairColor: String = "ink",
-    val eyes: String = "classic",
-    val mouth: String = "smile",
-    val topStyle: String = "hoodie",
-    val topColor: String = "terracotta",
-    val sleeve: String = "long",
-    val armPose: String = "relaxed",
-    val pantsStyle: String = "joggers",
-    val pantsColor: String = "charcoal",
-    val shoeStyle: String = "sneakers",
-    val shoeColor: String = "white",
-    val danceStyle: String = "groove",
-    val vibe: String = "gentle",
-    val pedestal: String = "oat",
-    val prop: String = "none"
-)
-
 data class BlendMemberDto(
     val clientId: String,
     val displayName: String,
-    val avatar: BlendAvatarDto,
-    val hasCustomAvatar: Boolean,
     val isHost: Boolean,
     val isOnline: Boolean,
     val currentVote: String?
@@ -97,7 +73,6 @@ data class BlendMemberDto(
 
 data class BlendLiveStatusDto(
     val shouldSkipTrackId: String?,
-    val cheerCount: Int,
     val skipCount: Int,
     val skipThreshold: Int,
     val onlineCount: Int,
@@ -110,6 +85,13 @@ data class BlendLiveStatusDto(
 object BlendApiClient {
     const val DEFAULT_SERVER_URL = "https://vimusic-blend.vercel.app"
     private const val TIMEOUT_MS = 20_000
+
+    fun effectiveSkipThreshold(status: BlendLiveStatusDto?): Int {
+        val serverThreshold = (status?.skipThreshold ?: 1).coerceAtLeast(1)
+        val guestCount = status?.members?.count { !it.isHost } ?: 0
+        val floorThreshold = if (guestCount <= 1) 1 else (guestCount / 2) + 1
+        return maxOf(serverThreshold, floorThreshold).coerceAtLeast(1)
+    }
 
     fun normalizeServerUrl(raw: String): String {
         val trimmed = raw.trim().trimEnd('/')
@@ -147,8 +129,7 @@ object BlendApiClient {
     suspend fun createRoom(
         serverUrl: String,
         name: String,
-        hostName: String,
-        hostAvatar: BlendAvatarDto? = null
+        hostName: String
     ): Result<BlendRoomDto> = withContext(Dispatchers.IO) {
         runCatching {
             val base = normalizeServerUrl(serverUrl)
@@ -157,9 +138,6 @@ object BlendApiClient {
             val payload = JSONObject().apply {
                 put("name", name.trim())
                 put("hostName", hostName.trim().ifEmpty { "Host" })
-                if (hostAvatar != null) {
-                    put("hostAvatar", BlendHostAvatarStore.toJsonObject(hostAvatar))
-                }
             }
             val json = requestJson(
                 method = "POST",
@@ -232,57 +210,12 @@ object BlendApiClient {
         }
     }
 
-    suspend fun pushHostAvatar(
-        serverUrl: String,
-        code: String,
-        hostSecret: String,
-        hostName: String,
-        avatar: BlendAvatarDto?
-    ): Result<BlendLiveStatusDto> = withContext(Dispatchers.IO) {
-        runCatching {
-            val base = normalizeServerUrl(serverUrl)
-            require(base.isNotEmpty()) { "Blend server URL is missing." }
-            val encodedCode = URLEncoder.encode(code.trim().lowercase(), "UTF-8")
-            pushHostAvatarInternal(
-                base = base,
-                encodedCode = encodedCode,
-                hostSecret = hostSecret,
-                hostName = hostName,
-                avatar = avatar
-            )
-        }
-    }
-
-    private fun pushHostAvatarInternal(
-        base: String,
-        encodedCode: String,
-        hostSecret: String,
-        hostName: String,
-        avatar: BlendAvatarDto?
-    ): BlendLiveStatusDto {
-        val payload = JSONObject().apply {
-            put("action", "avatar")
-            put("clientId", "host")
-            put("displayName", hostName.trim().ifEmpty { "Host" })
-            put("avatar", if (avatar != null) BlendHostAvatarStore.toJsonObject(avatar) else JSONObject())
-        }
-        val json = requestJson(
-            method = "POST",
-            url = "$base/api/blends/$encodedCode/live",
-            body = payload,
-            headers = mapOf("X-Host-Secret" to hostSecret)
-        )
-        return parseLiveStatus(json)
-    }
-
     suspend fun pushLivePlayback(
         serverUrl: String,
         code: String,
         hostSecret: String,
         nowPlaying: BlendNowPlayingPayload?,
-        hostName: String? = null,
-        hostAvatar: BlendAvatarDto? = null,
-        syncHostAvatar: Boolean = false
+        hostName: String? = null
     ): Result<BlendLiveStatusDto> = withContext(Dispatchers.IO) {
         runCatching {
             val base = normalizeServerUrl(serverUrl)
@@ -294,12 +227,6 @@ object BlendApiClient {
                 val cleanHostName = hostName?.trim()?.takeIf { it.isNotEmpty() }
                 if (cleanHostName != null) {
                     put("hostName", cleanHostName)
-                }
-                if (syncHostAvatar) {
-                    put(
-                        "hostAvatar",
-                        if (hostAvatar != null) BlendHostAvatarStore.toJsonObject(hostAvatar) else JSONObject()
-                    )
                 }
                 if (nowPlaying == null) {
                     put("nowPlaying", JSONObject.NULL)
@@ -357,25 +284,7 @@ object BlendApiClient {
                 headers = mapOf("X-Host-Secret" to hostSecret)
             )
 
-            var status = parseLiveStatus(json)
-            if (syncHostAvatar && nowPlaying != null) {
-                val hostMember = status.members.firstOrNull { it.isHost }
-                val needsAvatarFallback =
-                    (hostAvatar != null && (hostMember == null || !hostMember.hasCustomAvatar || hostMember.avatar != hostAvatar)) ||
-                        (hostAvatar == null && hostMember?.hasCustomAvatar == true)
-                if (needsAvatarFallback) {
-                    status = runCatching {
-                        pushHostAvatarInternal(
-                            base = base,
-                            encodedCode = encodedCode,
-                            hostSecret = hostSecret,
-                            hostName = hostName?.takeIf { it.isNotBlank() } ?: status.hostName,
-                            avatar = hostAvatar
-                        )
-                    }.getOrDefault(status)
-                }
-            }
-            status
+            parseLiveStatus(json)
         }
     }
 
@@ -389,15 +298,11 @@ object BlendApiClient {
                 val m = membersArr.optJSONObject(i) ?: continue
                 val clientId = m.optString("clientId").trim()
                 if (clientId.isEmpty()) continue
-                val avatarObj = m.optJSONObject("avatar")
-                val hasCustomAvatar = avatarObj != null && avatarObj.length() > 0
-                val voteRaw = m.optString("currentVote").takeIf { it == "cheer" || it == "skip" }
+                val voteRaw = m.optString("currentVote").takeIf { it == "skip" }
                 add(
                     BlendMemberDto(
                         clientId = clientId,
                         displayName = m.optString("displayName", "Guest").trim().ifEmpty { "Guest" },
-                        avatar = parseAvatar(avatarObj),
-                        hasCustomAvatar = hasCustomAvatar,
                         isHost = m.optBoolean("isHost", false),
                         isOnline = m.optBoolean("isOnline", true),
                         currentVote = voteRaw
@@ -407,7 +312,6 @@ object BlendApiClient {
         }
         return BlendLiveStatusDto(
             shouldSkipTrackId = skipCmd?.optString("trackId")?.takeIf { it.isNotBlank() && it != "null" },
-            cheerCount = votesObj?.optInt("cheerCount", 0) ?: 0,
             skipCount = votesObj?.optInt("skipCount", 0) ?: 0,
             skipThreshold = votesObj?.optInt("skipThreshold", 1) ?: 1,
             onlineCount = json.optInt("onlineCount", 1),
@@ -459,34 +363,6 @@ object BlendApiClient {
         } finally {
             conn.disconnect()
         }
-    }
-
-    private fun parseAvatar(obj: JSONObject?): BlendAvatarDto {
-        if (obj == null) return BlendAvatarDto()
-        fun str(key: String, default: String): String =
-            obj.optString(key, default).takeIf { it.isNotBlank() && it != "null" } ?: default
-
-        return BlendAvatarDto(
-            headShape = str("headShape", "round"),
-            skin = str("skin", "peach"),
-            ears = str("ears", "none"),
-            hairStyle = str("hairStyle", "wavy"),
-            hairColor = str("hairColor", "ink"),
-            eyes = str("eyes", "classic"),
-            mouth = str("mouth", "smile"),
-            topStyle = str("topStyle", "hoodie"),
-            topColor = str("topColor", "terracotta"),
-            sleeve = str("sleeve", "long"),
-            armPose = str("armPose", "relaxed"),
-            pantsStyle = str("pantsStyle", "joggers"),
-            pantsColor = str("pantsColor", "charcoal"),
-            shoeStyle = str("shoeStyle", "sneakers"),
-            shoeColor = str("shoeColor", "white"),
-            danceStyle = str("danceStyle", "groove"),
-            vibe = str("vibe", "gentle"),
-            pedestal = str("pedestal", "oat"),
-            prop = str("prop", "none")
-        )
     }
 
     private fun parseRoom(json: JSONObject, baseUrl: String): BlendRoomDto {

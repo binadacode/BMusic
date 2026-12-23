@@ -107,7 +107,7 @@ function toPublicSubmission(sub) {
   };
 }
 
-export async function createRoom({ name, hostName = "Host", hostAvatar = undefined }) {
+export async function createRoom({ name, hostName = "Host" }) {
   assertStorageConfigured();
   const code = generateCode(8);
   const hostSecret = generateSecret();
@@ -141,18 +141,6 @@ export async function createRoom({ name, hostName = "Host", hostAvatar = undefin
     db.rooms[code] = room;
     await writeLocalDb(db);
     publicRoom = toPublicRoom(room, []);
-  }
-
-  if (hostAvatar !== undefined) {
-    const cleanAvatar = sanitizeAvatar(hostAvatar);
-    if (Object.keys(cleanAvatar).length > 0) {
-      await upsertRoomMember(code, {
-        clientId: "host",
-        displayName: cleanHost,
-        avatar: cleanAvatar,
-        isHost: true,
-      });
-    }
   }
 
   return { ...publicRoom, hostSecret };
@@ -455,48 +443,14 @@ export async function deleteSubmission(code, submissionId, { hostSecret, editTok
 }
 
 // =========================================================
-// LIVE PARTY SYNC: SHARED AVATARS, VOTES & HOST PLAYBACK
+// LIVE PARTY SYNC: PRESENCE, SKIP VOTES & HOST PLAYBACK
 // =========================================================
-const AVATAR_ENUMS = {
-  headShape: new Set(["round", "oval", "square", "chubby"]),
-  skin: new Set(["porcelain", "peach", "warm", "caramel", "chestnut", "espresso"]),
-  ears: new Set(["none", "hoops", "studs"]),
-  hairStyle: new Set(["wavy", "long", "bun", "curly", "spiky", "beanie", "cap", "bald"]),
-  hairColor: new Set(["ink", "auburn", "terracotta", "gold", "cream", "cobalt"]),
-  eyes: new Set(["classic", "happy", "wink", "glasses", "shades"]),
-  mouth: new Set(["smile", "grin", "smirk", "oface", "beard"]),
-  topStyle: new Set(["tee", "hoodie", "jacket", "striped"]),
-  topColor: new Set(["terracotta", "cobalt", "teal", "ochre", "charcoal", "oat"]),
-  sleeve: new Set(["short", "rolled", "long"]),
-  armPose: new Set(["relaxed", "wave", "hype", "hips"]),
-  pantsStyle: new Set(["joggers", "shorts", "cargo", "slim"]),
-  pantsColor: new Set(["charcoal", "denim", "taupe", "olive", "clay"]),
-  shoeStyle: new Set(["sneakers", "hightops", "boots", "slides"]),
-  shoeColor: new Set(["white", "black", "red", "cobalt", "gold"]),
-  danceStyle: new Set(["groove", "disco", "shuffle", "robot", "hype", "headbang"]),
-  vibe: new Set(["gentle", "cheer", "skip"]),
-  pedestal: new Set(["oat", "terracotta", "cobalt", "obsidian"]),
-  prop: new Set(["none", "headphones", "shades", "star", "mic"]),
-};
-
 const ONLINE_WINDOW_MS = 5 * 60_000;
 const HOST_LIVE_WINDOW_MS = 120_000;
 
 export function sanitizeClientId(raw) {
   const clean = String(raw || "").trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
   return clean.length >= 4 ? clean : null;
-}
-
-export function sanitizeAvatar(raw) {
-  if (!raw || typeof raw !== "object") return {};
-  const out = {};
-  for (const [key, allowed] of Object.entries(AVATAR_ENUMS)) {
-    const val = raw[key];
-    if (typeof val === "string" && allowed.has(val)) {
-      out[key] = val;
-    }
-  }
-  return out;
 }
 
 function sanitizeHttpUrl(raw) {
@@ -628,7 +582,6 @@ function buildLiveSnapshot(room, submissionMeta, membersRows, voteRows, requeste
       : null);
 
   const voteByClient = {};
-  let cheerCount = 0;
   let skipCount = 0;
 
   for (const row of voteRows || []) {
@@ -636,10 +589,7 @@ function buildLiveSnapshot(room, submissionMeta, membersRows, voteRows, requeste
     if (!activeTrackKey || rowTrack !== activeTrackKey) continue;
     const cid = row.client_id ?? row.clientId;
     const v = row.vote;
-    if (v === "cheer") {
-      cheerCount++;
-      voteByClient[cid] = "cheer";
-    } else if (v === "skip") {
+    if (v === "skip") {
       skipCount++;
       voteByClient[cid] = "skip";
     }
@@ -653,7 +603,6 @@ function buildLiveSnapshot(room, submissionMeta, membersRows, voteRows, requeste
     return {
       clientId: cid,
       displayName: m.display_name ?? m.displayName ?? "Guest",
-      avatar: m.avatar && typeof m.avatar === "object" ? m.avatar : {},
       isHost: Boolean(m.is_host ?? m.isHost),
       isOnline,
       lastSeenAt: lastSeen || serverTime,
@@ -692,7 +641,6 @@ function buildLiveSnapshot(room, submissionMeta, membersRows, voteRows, requeste
     onlineGuestCount,
     votes: {
       trackKey: activeTrackKey,
-      cheerCount,
       skipCount,
       skipThreshold,
       skipTriggered: shouldSkip || (Boolean(activeTrackKey) && skipCount >= skipThreshold),
@@ -756,7 +704,7 @@ export async function getLiveState(code, { trackKey = null } = {}) {
 
 export async function upsertRoomMember(
   code,
-  { clientId, displayName, avatar = undefined, isHost = false, hostSecret = null }
+  { clientId, displayName, isHost = false, hostSecret = null }
 ) {
   assertStorageConfigured();
   const cleanClient = sanitizeClientId(clientId);
@@ -780,18 +728,11 @@ export async function upsertRoomMember(
   const existingMember = parts.members.find(
     (m) => (m.client_id ?? m.clientId) === cleanClient
   );
-  const nextAvatar =
-    avatar !== undefined
-      ? sanitizeAvatar(avatar)
-      : existingMember?.avatar && typeof existingMember.avatar === "object"
-      ? existingMember.avatar
-      : {};
 
   const row = {
     room_code: parts.room.code,
     client_id: cleanClient,
     display_name: cleanName,
-    avatar: nextAvatar,
     is_host: Boolean(isVerifiedHost || existingMember?.is_host),
     last_seen_at: nowIso,
   };
@@ -821,7 +762,7 @@ export async function upsertRoomMember(
 
 export async function setRoomVote(
   code,
-  { clientId, displayName, avatar, trackKey, vote }
+  { clientId, displayName, trackKey, vote }
 ) {
   assertStorageConfigured();
   const cleanClient = sanitizeClientId(clientId);
@@ -831,11 +772,10 @@ export async function setRoomVote(
   if (!parts) return { error: "not_found" };
 
   // Ensure member presence is up to date
-  if (displayName || avatar) {
+  if (displayName) {
     await upsertRoomMember(parts.room.code, {
       clientId: cleanClient,
-      displayName: displayName || "Guest",
-      avatar,
+      displayName,
     });
   } else {
     const hasMember = parts.members.some((m) => (m.client_id ?? m.clientId) === cleanClient);
@@ -860,7 +800,7 @@ export async function setRoomVote(
 
   if (!resolvedTrackKey) return { error: "missing_track_key" };
 
-  const normalizedVote = vote === "cheer" || vote === "skip" ? vote : null;
+  const normalizedVote = vote === "skip" ? "skip" : null;
   const nowIso = new Date().toISOString();
 
   if (useSupabase()) {
@@ -936,7 +876,7 @@ export async function updateHostPlayback(
   code,
   hostSecret,
   rawNowPlaying,
-  { hostName = undefined, hostAvatar = undefined } = {}
+  { hostName = undefined } = {}
 ) {
   assertStorageConfigured();
   const parts = await fetchLiveParts(code);
@@ -984,12 +924,11 @@ export async function updateHostPlayback(
     await writeLocalDb(db);
   }
 
-  // Keep host presence warm on the dance floor while live (and sync custom avatar/name)
-  if (sanitized || hostAvatar !== undefined) {
+  // Keep host presence warm while live
+  if (sanitized) {
     await upsertRoomMember(parts.room.code, {
       clientId: "host",
       displayName: cleanHostName || parts.room.host_name || "Host",
-      avatar: hostAvatar,
       isHost: true,
     });
   }

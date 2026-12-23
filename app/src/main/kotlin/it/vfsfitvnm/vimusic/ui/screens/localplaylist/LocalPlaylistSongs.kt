@@ -62,7 +62,6 @@ import it.vfsfitvnm.vimusic.ui.components.themed.ConfirmationDialog
 import it.vfsfitvnm.vimusic.ui.components.themed.FloatingActionsContainerWithScrollToTop
 import it.vfsfitvnm.vimusic.ui.components.themed.Header
 import it.vfsfitvnm.vimusic.ui.components.themed.HeaderIconButton
-import it.vfsfitvnm.vimusic.ui.components.themed.HostAvatarCustomizerDialog
 import it.vfsfitvnm.vimusic.ui.components.themed.HostSourcePickerDialog
 import it.vfsfitvnm.vimusic.ui.components.themed.IconButton
 import it.vfsfitvnm.vimusic.ui.components.themed.InPlaylistMediaItemMenu
@@ -118,7 +117,6 @@ fun LocalPlaylistSongs(
     var isSyncingBlend by rememberSaveable { mutableStateOf(false) }
     var syncStatusText by rememberSaveable { mutableStateOf<String?>(null) }
     var isPickingHostSource by rememberSaveable { mutableStateOf(false) }
-    var isCustomizingHostAvatar by rememberSaveable { mutableStateOf(false) }
 
     val activeLiveBlendPlaylistId = binder?.activeLiveBlendPlaylistId?.collectAsState()?.value
     val liveBlendStatus = binder?.liveBlendStatus?.collectAsState()?.value
@@ -163,13 +161,6 @@ fun LocalPlaylistSongs(
         },
         extraItemCount = if (blendRoom != null) 2 else 1
     )
-
-    if (isCustomizingHostAvatar) {
-        HostAvatarCustomizerDialog(
-            onDismiss = { isCustomizingHostAvatar = false },
-            syncRoom = blendRoom
-        )
-    }
 
     if (isPickingHostSource) {
         blendRoom?.let { room ->
@@ -322,16 +313,6 @@ fun LocalPlaylistSongs(
 
                                         MenuEntry(
                                             icon = R.drawable.person,
-                                            text = "Customize host avatar",
-                                            secondaryText = "Set your 3D character for Live Blend",
-                                            onClick = {
-                                                menuState.hide()
-                                                isCustomizingHostAvatar = true
-                                            }
-                                        )
-
-                                        MenuEntry(
-                                            icon = R.drawable.person,
                                             text = "Change my playlist",
                                             secondaryText = when (room.hostSourceType) {
                                                 BlendRoom.HOST_SOURCE_FAVORITES -> "Currently: Favorites (Liked Songs)"
@@ -416,7 +397,7 @@ fun LocalPlaylistSongs(
                     ) {
                         val liveLine = if (isThisBlendLive) {
                             liveBlendStatus?.let { st ->
-                                "LIVE • ${st.onlineCount} online • Cheer ${st.cheerCount} • Skip ${st.skipCount}/${st.skipThreshold}"
+                                "LIVE • ${st.onlineCount} online • Skip ${st.skipCount}/${st.skipThreshold}"
                             } ?: "LIVE • Syncing Now Playing to Blend room"
                         } else null
 
@@ -455,11 +436,6 @@ fun LocalPlaylistSongs(
                                     }
                                 )
                             }
-
-                            SecondaryTextButton(
-                                text = "My avatar",
-                                onClick = { isCustomizingHostAvatar = true }
-                            )
 
                             SecondaryTextButton(
                                 text = "Share link",

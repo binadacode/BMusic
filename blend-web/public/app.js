@@ -1,19 +1,3 @@
-import {
-  DANCE_STYLES,
-  DEFAULT_AVATAR,
-  HAIR_COLORS,
-  PANTS_COLORS,
-  SHOE_COLORS,
-  SKIN_TONES,
-  TOP_COLORS,
-  createDeterministicAvatar,
-  createRandomAvatar,
-  loadSavedAvatar,
-  renderAvatarOptionPreview,
-  renderAvatarRigInner,
-  saveAvatarConfig,
-} from "./avatar.js?v=live8";
-
 const STORAGE_THEME = "vimusic_blend_theme_v2";
 const STORAGE_NAME = "vimusic_blend_contributor_name";
 const STORAGE_TOKENS = "vimusic_blend_edit_tokens";
@@ -251,7 +235,7 @@ function initHome() {
 }
 
 // =========================================================
-// ROOM FLOW (/b/<code>) — 5 Stitch Screens
+// ROOM FLOW (/b/<code>)
 // =========================================================
 async function initRoom(code) {
   roomFlow.classList.remove("hidden");
@@ -261,7 +245,6 @@ async function initRoom(code) {
     spotify: document.getElementById("screen-add-spotify"),
     youtube: document.getElementById("screen-add-youtube"),
     live: document.getElementById("screen-live-room"),
-    avatar: document.getElementById("screen-customize-avatar"),
   };
 
   const roomBackBtn = document.getElementById("room-back-btn");
@@ -331,7 +314,6 @@ async function initRoom(code) {
   // Live Room elements
   const liveRoomTitle = document.getElementById("live-room-title");
   const liveRoomSubtitle = document.getElementById("live-room-subtitle");
-  const openAvatarBtn = document.getElementById("open-avatar-btn");
   const npPickerAvatars = document.getElementById("np-picker-avatars");
   const npPickerLabel = document.getElementById("np-picker-label");
   const npSourcePill = document.getElementById("np-source-pill");
@@ -341,9 +323,7 @@ async function initRoom(code) {
   const npProgressFill = document.getElementById("np-progress-fill");
   const npTimeElapsed = document.getElementById("np-time-elapsed");
   const npTimeTotal = document.getElementById("np-time-total");
-  const btnCheer = document.getElementById("btn-cheer");
   const btnSkip = document.getElementById("btn-skip");
-  const cheerLabel = document.getElementById("cheer-label");
   const skipLabel = document.getElementById("skip-label");
   const tabUpNext = document.getElementById("tab-up-next");
   const tabPlaylists = document.getElementById("tab-playlists");
@@ -353,17 +333,6 @@ async function initRoom(code) {
   const liveAddPlaylistBtn = document.getElementById("live-add-playlist-btn");
   const liveAddPlaylistIcon = document.getElementById("live-add-playlist-icon");
   const liveAddPlaylistLabel = document.getElementById("live-add-playlist-label");
-
-  // Customize Avatar elements
-  const avatarRandomizeBtn = document.getElementById("avatar-randomize-btn");
-  const previewVibePill = document.getElementById("preview-vibe-pill");
-  const previewPedestal = document.getElementById("preview-pedestal");
-  const previewAvatarAnim = document.getElementById("preview-avatar-anim");
-  const clayRig = document.getElementById("clay-rig");
-  const previewShadow = document.getElementById("preview-shadow");
-  const previewName = document.getElementById("preview-name");
-  const partControls = document.getElementById("part-controls");
-  const saveAvatarBtn = document.getElementById("save-avatar-btn");
 
   // App state
   const myClientId = getClientId();
@@ -381,22 +350,14 @@ async function initRoom(code) {
   let lastSubmissionSig = "";
   let lastSkipNotifiedTrackId = null;
   let voteRequestInFlight = false;
-  let myLocalVote = null; // "cheer" | "skip" | null (optimistic override)
+  let myLocalVote = null; // "skip" | null (optimistic override)
   let myLocalVoteTrackKey = null;
 
-  let myAvatar = loadSavedAvatar();
-  let avatarDraft = { ...myAvatar };
-  let activeAvatarTab = "head";
-
-  // Keep saved name synced across inputs and avatar
+  // Keep saved name synced across inputs
   const savedName = getSavedName();
   if (savedName) {
     paths.spotify.nameInput.value = savedName;
     paths.youtube.nameInput.value = savedName;
-    if (myAvatar.name === "You") {
-      myAvatar.name = savedName.slice(0, 12);
-      avatarDraft.name = myAvatar.name;
-    }
   }
   paths.spotify.nameInput.addEventListener("input", () => {
     paths.youtube.nameInput.value = paths.spotify.nameInput.value;
@@ -417,10 +378,7 @@ async function initRoom(code) {
         history.pushState({ screen: name }, "", `${window.location.pathname}${targetHash}`);
       }
     }
-    if (name === "avatar") {
-      avatarDraft = { ...myAvatar };
-      renderAvatarStudio();
-    } else if (name === "live") {
+    if (name === "live") {
       renderLiveRoom();
     }
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -434,8 +392,6 @@ async function initRoom(code) {
   roomBackBtn.addEventListener("click", () => {
     if (currentScreen === "spotify" || currentScreen === "youtube") {
       showScreen("connect");
-    } else if (currentScreen === "avatar") {
-      showScreen("live");
     } else if (currentScreen === "live") {
       showScreen("connect");
     } else {
@@ -735,10 +691,6 @@ async function initRoom(code) {
 
       try {
         saveName(contributorName);
-        if (myAvatar.name === "You") {
-          myAvatar.name = contributorName.slice(0, 12);
-          saveAvatarConfig(myAvatar);
-        }
 
         let data;
         if (isReplacing) {
@@ -769,7 +721,7 @@ async function initRoom(code) {
         p.lastPreviewedUrl = "";
         p.previewBox.classList.add("hidden");
         await loadRoom();
-        syncPresence({ includeAvatar: true });
+        syncPresence();
         showToast(
           isReplacing
             ? `Changed playlist to "${data.submission.title}"!`
@@ -893,18 +845,15 @@ async function initRoom(code) {
   }
 
   function getMyDisplayName() {
-    return (myAvatar.name && myAvatar.name !== "You" ? myAvatar.name : getSavedName() || "You")
+    return (getSavedName() || getMySubmission(currentRoom)?.contributorName || "Guest")
       .trim()
-      .slice(0, 24) || "You";
+      .slice(0, 24) || "Guest";
   }
-
-  let miniAvatarCounter = 0;
 
   function isMyPersonName(name) {
     const clean = String(name || "").trim().toLowerCase();
     if (!clean) return false;
     const candidates = [
-      myAvatar.name && myAvatar.name !== "You" ? myAvatar.name : "",
       getSavedName(),
       getMySubmission(currentRoom)?.contributorName,
     ]
@@ -913,37 +862,13 @@ async function initRoom(code) {
     return candidates.includes(clean);
   }
 
-  function resolveAvatarForPerson(name) {
-    const clean = String(name || "Guest").trim() || "Guest";
-    const key = clean.toLowerCase();
-
-    if (isMyPersonName(clean)) {
-      return { ...DEFAULT_AVATAR, ...myAvatar, name: clean };
+  function toneClassForName(name) {
+    let hash = 0;
+    const str = String(name || "").toLowerCase();
+    for (let i = 0; i < str.length; i++) {
+      hash = (hash * 31 + str.charCodeAt(i)) | 0;
     }
-
-    const members = Array.isArray(liveState?.members) ? liveState.members : [];
-    const hostKey = String(currentRoom?.hostName || "Host").trim().toLowerCase();
-
-    const byName = members.find(
-      (m) =>
-        String(m.displayName || "").trim().toLowerCase() === key &&
-        m.avatar &&
-        Object.keys(m.avatar).length > 0
-    );
-    if (byName) {
-      return { ...DEFAULT_AVATAR, ...byName.avatar, name: clean };
-    }
-
-    if (key === hostKey) {
-      const hostMember = members.find(
-        (m) => m.isHost && m.avatar && Object.keys(m.avatar).length > 0
-      );
-      if (hostMember) {
-        return { ...DEFAULT_AVATAR, ...hostMember.avatar, name: clean };
-      }
-    }
-
-    return createDeterministicAvatar(clean);
+    return `av-tone-${Math.abs(hash) % 4}`;
   }
 
   function dedupePickers(rawList, fallbackName) {
@@ -996,11 +921,10 @@ async function initRoom(code) {
 
     const circles = visible
       .map((person, idx) => {
-        const av = resolveAvatarForPerson(person);
         const isMe = isMyPersonName(person);
         const label = isMe ? `${person} (You)` : person;
-        const idPrefix = `mav-${++miniAvatarCounter}`;
-        return `<span class="picker-avatar-circle ${sizeCls} ${isMe ? "is-you" : ""}" style="z-index:${visible.length - idx};" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"><svg viewBox="32 6 76 76" aria-hidden="true">${renderAvatarRigInner(av, idPrefix)}</svg></span>`;
+        const toneCls = isMe ? "av-tone-you" : toneClassForName(person);
+        return `<span class="picker-avatar-circle ${sizeCls} ${toneCls} ${isMe ? "is-you" : ""}" style="z-index:${visible.length - idx};" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">${escapeHtml(getInitial(person))}</span>`;
       })
       .join("");
 
@@ -1011,8 +935,6 @@ async function initRoom(code) {
 
     return circles + moreBadge;
   }
-
-  // 3D Dance Floor moved to Android Auto; guests still sync presence & custom avatars via /live.
 
   function updateLiveProgressBar() {
     if (!liveState?.isHostLive || !liveState.nowPlaying) return;
@@ -1098,25 +1020,20 @@ async function initRoom(code) {
       }
     }
 
-    // Compute live Cheer / Skip totals (with optimistic local override)
+    // Compute live Skip total (with optimistic local override)
     const activeKey = getActiveTrackKey();
     const serverVotes = liveState?.votes?.trackKey === activeKey ? liveState.votes : null;
     const serverMyVote = serverVotes?.byClient?.[myClientId] || null;
     const myVote = getMyCurrentVote();
 
-    let cheerTotal = serverVotes ? serverVotes.cheerCount : 0;
     let skipTotal = serverVotes ? serverVotes.skipCount : 0;
     if (myLocalVoteTrackKey === activeKey && myVote !== serverMyVote) {
-      if (serverMyVote === "cheer") cheerTotal = Math.max(0, cheerTotal - 1);
       if (serverMyVote === "skip") skipTotal = Math.max(0, skipTotal - 1);
-      if (myVote === "cheer") cheerTotal += 1;
       if (myVote === "skip") skipTotal += 1;
     }
     const skipThreshold = serverVotes?.skipThreshold || Math.max(1, liveState?.votes?.skipThreshold || 1);
 
-    btnCheer.setAttribute("aria-pressed", String(myVote === "cheer"));
     btnSkip.setAttribute("aria-pressed", String(myVote === "skip"));
-    cheerLabel.textContent = `Cheer · ${cheerTotal}`;
     skipLabel.textContent = `Skip · ${skipTotal}/${skipThreshold}`;
 
     const totalPlaylists = (currentRoom.submissions?.length || 0) + 1;
@@ -1299,9 +1216,9 @@ async function initRoom(code) {
     const onlineCount = Math.max(1, liveState?.onlineCount || 1);
     if (liveState?.isHostLive && liveState.nowPlaying) {
       const stateWord = liveState.nowPlaying.isPlaying ? "Live on" : "Paused on";
-      liveRoomSubtitle.textContent = `${stateWord} ${currentRoom.hostName}'s ViMusic · ${onlineCount} on the floor`;
+      liveRoomSubtitle.textContent = `${stateWord} ${currentRoom.hostName}'s ViMusic · ${onlineCount} online`;
     } else {
-      liveRoomSubtitle.textContent = `Waiting for ${currentRoom.hostName}'s ViMusic · Vote to cheer or skip`;
+      liveRoomSubtitle.textContent = `Waiting for ${currentRoom.hostName}'s ViMusic · Vote to skip`;
     }
     updatePlaylistActionUi();
     renderNowPlayingAndVotes();
@@ -1354,19 +1271,15 @@ async function initRoom(code) {
     }
   }
 
-  async function syncPresence({ includeAvatar = false } = {}) {
+  async function syncPresence() {
     try {
-      const payload = {
-        action: includeAvatar ? "avatar" : "presence",
-        clientId: myClientId,
-        displayName: getMyDisplayName(),
-      };
-      if (includeAvatar) {
-        payload.avatar = myAvatar;
-      }
       const live = await apiRequest(`/api/blends/${encodeURIComponent(code)}/live`, {
         method: "POST",
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          action: "presence",
+          clientId: myClientId,
+          displayName: getMyDisplayName(),
+        }),
       });
       applyLiveSnapshot(live);
     } catch {
@@ -1387,11 +1300,11 @@ async function initRoom(code) {
     }
   }
 
-  async function toggleVote(type) {
+  async function toggleSkipVote() {
     if (voteRequestInFlight) return;
     const activeKey = getActiveTrackKey();
     const currentVote = getMyCurrentVote();
-    const nextVote = currentVote === type ? null : type;
+    const nextVote = currentVote === "skip" ? null : "skip";
 
     // Optimistic UI update
     myLocalVote = nextVote;
@@ -1406,7 +1319,6 @@ async function initRoom(code) {
           action: "vote",
           clientId: myClientId,
           displayName: getMyDisplayName(),
-          avatar: myAvatar,
           trackKey: activeKey,
           vote: nextVote,
         }),
@@ -1435,8 +1347,7 @@ async function initRoom(code) {
     }
   }
 
-  btnCheer.addEventListener("click", () => toggleVote("cheer"));
-  btnSkip.addEventListener("click", () => toggleVote("skip"));
+  btnSkip.addEventListener("click", toggleSkipVote);
 
   function setLiveSubTab(tab) {
     liveSubTab = tab;
@@ -1450,282 +1361,7 @@ async function initRoom(code) {
 
   tabUpNext.addEventListener("click", () => setLiveSubTab("up-next"));
   tabPlaylists.addEventListener("click", () => setLiveSubTab("playlists"));
-  openAvatarBtn.addEventListener("click", () => showScreen("avatar"));
   liveAddPlaylistBtn.addEventListener("click", () => showScreen("connect"));
-
-  // =========================================================
-  // SCREEN 4: CUSTOMIZE AVATAR (8-part modular clay studio)
-  // =========================================================
-  function renderAvatarPreview() {
-    clayRig.innerHTML = renderAvatarRigInner(avatarDraft, "studio");
-    previewName.textContent = avatarDraft.name?.trim() || "You";
-
-    const danceId = DANCE_STYLES.some((d) => d.id === avatarDraft.danceStyle)
-      ? avatarDraft.danceStyle
-      : "groove";
-    const danceInfo = DANCE_STYLES.find((d) => d.id === danceId) || DANCE_STYLES[0];
-
-    previewAvatarAnim.className = `preview-rig-anim dance-${danceId} vibe-gentle`;
-    previewShadow.className = `preview-shadow-lg ${danceId === "hype" ? "shadow-3d-hype" : "shadow-3d-gentle"}`;
-    previewVibePill.textContent = danceInfo.label;
-    previewPedestal.className = "preview-pedestal pedestal-gentle";
-  }
-
-  function renderChoiceRow(title, options, currentId, field) {
-    const gridCls =
-      options.length === 3 || options.length === 6
-        ? "choice-grid-3"
-        : options.length === 5
-        ? "choice-grid-5"
-        : "choice-grid-4";
-    const fieldCls = `choice-field-${field}`;
-    return `
-      <div class="ctrl-group">
-        <span class="field-label">${escapeHtml(title)}</span>
-        <div class="${gridCls}" role="radiogroup" aria-label="${escapeHtml(title)}">
-          ${options
-            .map(
-              (o) => `<button type="button" role="radio" class="choice-btn preview-choice-btn ${fieldCls}" aria-checked="${o.id === currentId}" aria-label="${escapeHtml(o.label)}" title="${escapeHtml(o.label)}" data-av-field="${field}" data-av-val="${o.id}">${renderAvatarOptionPreview(avatarDraft, field, o.id, `opt-${field}-${o.id}`)}</button>`
-            )
-            .join("")}
-        </div>
-      </div>
-    `;
-  }
-
-  function renderSwatchRow(title, list, currentId, field) {
-    const gridCls = list.length === 5 ? "choice-grid-5" : "choice-grid-6";
-    return `
-      <div class="ctrl-group">
-        <span class="field-label">${escapeHtml(title)}</span>
-        <div class="${gridCls}" role="radiogroup" aria-label="${escapeHtml(title)}">
-          ${list
-            .map(
-              (c) => `<button type="button" role="radio" class="swatch-btn" aria-checked="${c.id === currentId}" aria-label="${escapeHtml(c.label)}" title="${escapeHtml(c.label)}" data-av-field="${field}" data-av-val="${c.id}">
-                <span class="swatch-dot" style="background:radial-gradient(circle at 35% 30%, ${c.hex} 0%, ${c.shadow} 100%);"></span>
-              </button>`
-            )
-            .join("")}
-        </div>
-      </div>
-    `;
-  }
-
-  function renderAvatarPartControls() {
-    const t = activeAvatarTab;
-    if (t === "head") {
-      partControls.innerHTML =
-        renderChoiceRow(
-          "Head Shape",
-          [
-            { id: "round", label: "Round" },
-            { id: "oval", label: "Oval" },
-            { id: "square", label: "Square" },
-            { id: "chubby", label: "Chubby" },
-          ],
-          avatarDraft.headShape,
-          "headShape"
-        ) +
-        renderSwatchRow("Skin Tone", SKIN_TONES, avatarDraft.skin, "skin") +
-        renderChoiceRow(
-          "Ear Accessories",
-          [
-            { id: "none", label: "None" },
-            { id: "hoops", label: "Gold Hoops" },
-            { id: "studs", label: "Studs" },
-          ],
-          avatarDraft.ears,
-          "ears"
-        );
-    } else if (t === "hair") {
-      partControls.innerHTML =
-        renderChoiceRow(
-          "Hair & Headwear",
-          [
-            { id: "wavy", label: "Wavy" },
-            { id: "long", label: "Long" },
-            { id: "bun", label: "Top Bun" },
-            { id: "curly", label: "Curly" },
-            { id: "spiky", label: "Spiky" },
-            { id: "beanie", label: "Beanie" },
-            { id: "cap", label: "Cap" },
-            { id: "bald", label: "Bald" },
-          ],
-          avatarDraft.hairStyle,
-          "hairStyle"
-        ) + renderSwatchRow("Hair / Hat Color", HAIR_COLORS, avatarDraft.hairColor, "hairColor");
-    } else if (t === "face") {
-      partControls.innerHTML =
-        renderChoiceRow(
-          "Eyes & Eyewear",
-          [
-            { id: "classic", label: "Classic" },
-            { id: "happy", label: "Happy" },
-            { id: "wink", label: "Wink" },
-            { id: "glasses", label: "Glasses" },
-            { id: "shades", label: "Shades" },
-          ],
-          avatarDraft.eyes,
-          "eyes"
-        ) +
-        renderChoiceRow(
-          "Mouth & Facial Hair",
-          [
-            { id: "smile", label: "Smile" },
-            { id: "grin", label: "Grin" },
-            { id: "smirk", label: "Smirk" },
-            { id: "oface", label: "Whoa" },
-            { id: "beard", label: "Beard" },
-          ],
-          avatarDraft.mouth,
-          "mouth"
-        );
-    } else if (t === "torso") {
-      partControls.innerHTML =
-        renderChoiceRow(
-          "Top Style",
-          [
-            { id: "tee", label: "Crew Tee" },
-            { id: "hoodie", label: "Hoodie" },
-            { id: "jacket", label: "Jacket" },
-            { id: "striped", label: "Striped" },
-          ],
-          avatarDraft.topStyle,
-          "topStyle"
-        ) + renderSwatchRow("Top Color", TOP_COLORS, avatarDraft.topColor, "topColor");
-    } else if (t === "arms") {
-      partControls.innerHTML =
-        renderChoiceRow(
-          "Sleeve Length",
-          [
-            { id: "short", label: "Short" },
-            { id: "rolled", label: "3/4 Rolled" },
-            { id: "long", label: "Long" },
-          ],
-          avatarDraft.sleeve,
-          "sleeve"
-        ) +
-        renderChoiceRow(
-          "Arm Pose",
-          [
-            { id: "relaxed", label: "Relaxed" },
-            { id: "wave", label: "Wave" },
-            { id: "hype", label: "Hands Up" },
-            { id: "hips", label: "On Hips" },
-          ],
-          avatarDraft.armPose,
-          "armPose"
-        );
-    } else if (t === "legs") {
-      partControls.innerHTML =
-        renderChoiceRow(
-          "Pants Style",
-          [
-            { id: "joggers", label: "Joggers" },
-            { id: "shorts", label: "Shorts" },
-            { id: "cargo", label: "Cargo" },
-            { id: "slim", label: "Slim" },
-          ],
-          avatarDraft.pantsStyle,
-          "pantsStyle"
-        ) + renderSwatchRow("Pants Color", PANTS_COLORS, avatarDraft.pantsColor, "pantsColor");
-    } else if (t === "shoes") {
-      partControls.innerHTML =
-        renderChoiceRow(
-          "Footwear Style",
-          [
-            { id: "sneakers", label: "Sneakers" },
-            { id: "hightops", label: "High-Tops" },
-            { id: "boots", label: "Boots" },
-            { id: "slides", label: "Slides" },
-          ],
-          avatarDraft.shoeStyle,
-          "shoeStyle"
-        ) + renderSwatchRow("Shoe Color", SHOE_COLORS, avatarDraft.shoeColor, "shoeColor");
-    } else if (t === "stage") {
-      partControls.innerHTML =
-        `<div class="ctrl-group">
-          <label class="field-label" for="avatar-floor-name">Floor Name</label>
-          <input id="avatar-floor-name" class="input" type="text" maxlength="12" value="${escapeHtml(avatarDraft.name)}" placeholder="Enter your name" />
-        </div>` +
-        renderChoiceRow(
-          "Dance Style",
-          DANCE_STYLES,
-          avatarDraft.danceStyle || "groove",
-          "danceStyle"
-        );
-
-      const floorNameInput = document.getElementById("avatar-floor-name");
-      if (floorNameInput) {
-        floorNameInput.addEventListener("input", () => {
-          avatarDraft.name = floorNameInput.value.slice(0, 12);
-          previewName.textContent = avatarDraft.name.trim() || "You";
-        });
-      }
-    }
-
-    partControls.querySelectorAll("[data-av-field]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const field = btn.dataset.avField;
-        const val = btn.dataset.avVal;
-        avatarDraft[field] = val;
-        renderAvatarStudio();
-      });
-    });
-  }
-
-  function renderAvatarStudio() {
-    document.querySelectorAll(".part-tab-btn").forEach((btn) => {
-      btn.setAttribute("aria-selected", String(btn.dataset.part === activeAvatarTab));
-    });
-    renderAvatarPreview();
-    renderAvatarPartControls();
-  }
-
-  previewVibePill.addEventListener("click", () => {
-    const currentIdx = DANCE_STYLES.findIndex((d) => d.id === (avatarDraft.danceStyle || "groove"));
-    const nextIdx = (currentIdx + 1) % DANCE_STYLES.length;
-    avatarDraft.danceStyle = DANCE_STYLES[nextIdx].id;
-    renderAvatarStudio();
-  });
-
-  document.querySelectorAll(".part-tab-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      activeAvatarTab = btn.dataset.part;
-      renderAvatarStudio();
-    });
-  });
-
-  avatarRandomizeBtn.addEventListener("click", () => {
-    avatarDraft = createRandomAvatar(avatarDraft.name || "You");
-    renderAvatarStudio();
-  });
-
-  saveAvatarBtn.addEventListener("click", async () => {
-    myAvatar = {
-      ...avatarDraft,
-      name: avatarDraft.name?.trim() || "You",
-      vibe: "gentle",
-      pedestal: "oat",
-      prop: "none",
-    };
-    saveAvatarConfig(myAvatar);
-    if (myAvatar.name !== "You") {
-      saveName(myAvatar.name);
-      paths.spotify.nameInput.value = myAvatar.name;
-      paths.youtube.nameInput.value = myAvatar.name;
-    }
-    saveAvatarBtn.disabled = true;
-    saveAvatarBtn.textContent = "Syncing Avatar...";
-    try {
-      await syncPresence({ includeAvatar: true });
-      showToast("Avatar synced live to Android Auto!");
-    } finally {
-      saveAvatarBtn.disabled = false;
-      saveAvatarBtn.textContent = "Save & Sync Avatar";
-    }
-    showScreen("live");
-  });
 
   // =========================================================
   // RENDER ROOM ACROSS ALL SCREENS
@@ -1742,7 +1378,7 @@ async function initRoom(code) {
     connectRoomTitle.textContent = room.name;
     connectRoomSubtitle.textContent = `Pick one music service to pull your group's favorite tracks into ${room.name}.`;
 
-    // Render compact guest clay avatar stack
+    // Render compact guest initial stack
     connectGuestAvatars.innerHTML = renderPickerAvatarStack(guests, { size: "sm", maxVisible: 4 });
 
     // Service card stats
@@ -1794,18 +1430,18 @@ async function initRoom(code) {
   }
 
   // Fetch room data AND live playback state in parallel so the live track renders immediately
-  await Promise.all([loadRoom(), syncPresence({ includeAvatar: true })]);
+  await Promise.all([loadRoom(), syncPresence()]);
 
-  // Start real-time party sync (shared avatars, live Cheer/Skip votes, host Now Playing)
+  // Start real-time party sync (live presence, Skip votes, host Now Playing)
   setInterval(pollLiveState, 3000);
   setInterval(() => {
-    if (!document.hidden) syncPresence({ includeAvatar: false });
+    if (!document.hidden) syncPresence();
   }, 30000);
   setInterval(updateLiveProgressBar, 500);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) {
       pollLiveState();
-      syncPresence({ includeAvatar: false });
+      syncPresence();
     }
   });
 

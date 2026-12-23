@@ -9,18 +9,15 @@ class BlendSkipThresholdTest {
         BlendMemberDto(
             clientId = id,
             displayName = name,
-            avatar = BlendAvatarDto(),
-            hasCustomAvatar = false,
             isHost = isHost,
             isOnline = isOnline,
             currentVote = null
         )
 
     @Test
-    fun threePeopleOnFloorRequireTwoSkipVotesEvenIfServerReturnedOne() {
+    fun threePeopleInRoomRequireTwoSkipVotesEvenIfServerReturnedOne() {
         val status = BlendLiveStatusDto(
             shouldSkipTrackId = null,
-            cheerCount = 0,
             skipCount = 0,
             skipThreshold = 1,
             onlineCount = 2,
@@ -34,14 +31,13 @@ class BlendSkipThresholdTest {
             )
         )
 
-        assertEquals(2, BlendDanceFloorRenderer.effectiveSkipThreshold(status))
+        assertEquals(2, BlendApiClient.effectiveSkipThreshold(status))
     }
 
     @Test
     fun twoPeopleHostPlusOneGuestRequiresOneSkipVote() {
         val status = BlendLiveStatusDto(
             shouldSkipTrackId = null,
-            cheerCount = 0,
             skipCount = 0,
             skipThreshold = 1,
             onlineCount = 2,
@@ -52,14 +48,13 @@ class BlendSkipThresholdTest {
             )
         )
 
-        assertEquals(1, BlendDanceFloorRenderer.effectiveSkipThreshold(status))
+        assertEquals(1, BlendApiClient.effectiveSkipThreshold(status))
     }
 
     @Test
     fun fivePeopleHostPlusFourGuestsRequiresThreeSkipVotes() {
         val status = BlendLiveStatusDto(
             shouldSkipTrackId = null,
-            cheerCount = 0,
             skipCount = 0,
             skipThreshold = 1,
             onlineCount = 5,
@@ -73,6 +68,6 @@ class BlendSkipThresholdTest {
             )
         )
 
-        assertEquals(3, BlendDanceFloorRenderer.effectiveSkipThreshold(status))
+        assertEquals(3, BlendApiClient.effectiveSkipThreshold(status))
     }
 }

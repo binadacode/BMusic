@@ -46,7 +46,6 @@ const val liveUpdatePillStyleKey = "liveUpdatePillStyle"
 const val liveUpdateIconStyleKey = "liveUpdateIconStyle"
 const val blendServerUrlKey = "blendServerUrl"
 const val blendHostNameKey = "blendHostName"
-const val blendHostAvatarKey = "blendHostAvatar"
 
 inline fun <reified T : Enum<T>> SharedPreferences.getEnum(
     key: String,

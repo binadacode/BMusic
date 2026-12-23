@@ -11,16 +11,12 @@ export default async function handler(req, res) {
     const body = await readJsonBody(req);
     const name = String(body?.name || "").trim();
     const hostName = String(body?.hostName || "Host").trim();
-    const hostAvatar =
-      body && Object.prototype.hasOwnProperty.call(body, "hostAvatar")
-        ? body.hostAvatar
-        : undefined;
 
     if (!name) {
       return sendJson(res, 400, { error: "Blend name is required." });
     }
 
-    const room = await createRoom({ name, hostName, hostAvatar });
+    const room = await createRoom({ name, hostName });
     const origin = getOrigin(req);
     return sendJson(res, 201, {
       ...room,

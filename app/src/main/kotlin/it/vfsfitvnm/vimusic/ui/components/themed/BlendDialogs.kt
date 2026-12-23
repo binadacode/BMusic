@@ -32,7 +32,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import it.vfsfitvnm.vimusic.Database
 import it.vfsfitvnm.vimusic.blend.BlendApiClient
-import it.vfsfitvnm.vimusic.blend.BlendHostAvatarStore
 import it.vfsfitvnm.vimusic.blend.BlendSyncManager
 import it.vfsfitvnm.vimusic.models.BlendRoom
 import it.vfsfitvnm.vimusic.models.Playlist
@@ -41,7 +40,6 @@ import it.vfsfitvnm.vimusic.ui.styling.LocalAppearance
 import it.vfsfitvnm.vimusic.utils.blendHostNameKey
 import it.vfsfitvnm.vimusic.utils.blendServerUrlKey
 import it.vfsfitvnm.vimusic.utils.medium
-import it.vfsfitvnm.vimusic.utils.preferences
 import it.vfsfitvnm.vimusic.utils.rememberPreference
 import it.vfsfitvnm.vimusic.utils.secondary
 import it.vfsfitvnm.vimusic.utils.semiBold
@@ -305,14 +303,10 @@ fun CreateBlendDialog(
                     savedServerUrl = normalizedUrl
 
                     coroutineScope.launch {
-                        val customHostAvatar = BlendHostAvatarStore
-                            .loadCustomHostAvatar(context.preferences)
-                            ?.let(BlendHostAvatarStore::toBlendAvatarDto)
                         val createResult = BlendApiClient.createRoom(
                             serverUrl = normalizedUrl,
                             name = blendName.trim(),
-                            hostName = savedHostName.ifBlank { "Host" },
-                            hostAvatar = customHostAvatar
+                            hostName = savedHostName.ifBlank { "Host" }
                         )
 
                         createResult.fold(

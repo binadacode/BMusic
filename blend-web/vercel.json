@@ -10,7 +10,7 @@
       ]
     },
     {
-      "source": "/(app\\.js|avatar\\.js|styles\\.css|index\\.html)",
+      "source": "/(app\\.js|styles\\.css|index\\.html)",
       "headers": [
         { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
       ]

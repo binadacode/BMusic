@@ -93,8 +93,6 @@ import it.vfsfitvnm.vimusic.Database
 import it.vfsfitvnm.vimusic.MainActivity
 import it.vfsfitvnm.vimusic.R
 import it.vfsfitvnm.vimusic.blend.BlendApiClient
-import it.vfsfitvnm.vimusic.blend.BlendDanceFloorRenderer
-import it.vfsfitvnm.vimusic.blend.BlendHostAvatarStore
 import it.vfsfitvnm.vimusic.blend.BlendLiveStatusDto
 import it.vfsfitvnm.vimusic.blend.BlendNowPlayingPayload
 import it.vfsfitvnm.vimusic.blend.BlendPickerStore
@@ -111,7 +109,6 @@ import it.vfsfitvnm.vimusic.utils.TimerJob
 import it.vfsfitvnm.vimusic.utils.YouTubeRadio
 import it.vfsfitvnm.vimusic.utils.activityPendingIntent
 import it.vfsfitvnm.vimusic.utils.asMediaItem
-import it.vfsfitvnm.vimusic.utils.blendHostAvatarKey
 import it.vfsfitvnm.vimusic.utils.blendHostNameKey
 import it.vfsfitvnm.vimusic.utils.broadCastPendingIntent
 import it.vfsfitvnm.vimusic.utils.exoPlayerDiskCacheMaxSizeKey
@@ -872,10 +869,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             val roomLabel = liveStatus?.roomName?.takeIf { it.isNotBlank() }
                 ?: activeLiveBlendRoomName?.takeIf { it.isNotBlank() }
                 ?: "Live Blend"
-            val cheer = liveStatus?.cheerCount ?: 0
             val skip = liveStatus?.skipCount ?: 0
-            val threshold = (liveStatus?.skipThreshold ?: 1).coerceAtLeast(1)
-            "$roomLabel · Cheer $cheer · Skip $skip/$threshold"
+            val threshold = BlendApiClient.effectiveSkipThreshold(liveStatus)
+            "$roomLabel · Skip $skip/$threshold"
         } else {
             player.mediaMetadata.albumTitle
         }
@@ -1226,8 +1222,6 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         val snapshot = captureBlendNowPlayingSnapshot()
         val hostName = preferences.getString(blendHostNameKey, "Host")?.trim().orEmpty().ifEmpty { "Host" }
-        val customHostAvatar = BlendHostAvatarStore.loadCustomHostAvatar(preferences)
-            ?.let(BlendHostAvatarStore::toBlendAvatarDto)
         blendLiveSyncJob?.cancel()
         blendLiveSyncJob = coroutineScope.launch(Dispatchers.IO) {
             val result = BlendApiClient.pushLivePlayback(
@@ -1235,9 +1229,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 code = room.roomCode,
                 hostSecret = secret,
                 nowPlaying = snapshot,
-                hostName = hostName,
-                hostAvatar = customHostAvatar,
-                syncHostAvatar = true
+                hostName = hostName
             )
             result.onSuccess { status ->
                 _liveBlendStatus.value = status
@@ -1250,7 +1242,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                     }
                 }
                 val skipTrackId = status.shouldSkipTrackId
-                val effectiveSkipThreshold = BlendDanceFloorRenderer.effectiveSkipThreshold(status)
+                val effectiveSkipThreshold = BlendApiClient.effectiveSkipThreshold(status)
                 if (
                     snapshot != null &&
                     skipTrackId != null &&
@@ -1334,7 +1326,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 }
             }
 
-            blendHostAvatarKey, blendHostNameKey -> {
+            blendHostNameKey -> {
                 scheduleLiveBlendPush(force = true)
             }
         }

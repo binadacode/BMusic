@@ -60,7 +60,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "ViMusic"
 include(":app")
-include(":auto-contract")
 include(":compose-routing")
 include(":compose-reordering")
 include(":compose-persist")
