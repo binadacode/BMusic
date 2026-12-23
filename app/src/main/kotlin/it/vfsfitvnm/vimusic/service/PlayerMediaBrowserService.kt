@@ -299,7 +299,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                     .setMediaId(MediaId.forQuickPickSong(trending.id))
                     .setTitle(trending.title)
                     .setSubtitle(trending.artistsText)
-                    .setIconUri(trending.thumbnailUrl?.toUri())
+                    .setIconUri(trending.thumbnailUrl.toAutoArtworkUri())
                     .setExtras(groupExtras("Quick picks"))
                     .build(),
                 BrowserMediaItem.FLAG_PLAYABLE
@@ -319,7 +319,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                         .setMediaId(MediaId.forQuickPickSong(song.key))
                         .setTitle(song.info?.name ?: "Unknown")
                         .setSubtitle(song.authors?.joinToString("") { it.name ?: "" })
-                        .setIconUri(song.thumbnail?.url?.toUri())
+                        .setIconUri(song.thumbnail?.url.toAutoArtworkUri())
                         .setExtras(groupExtras("Quick picks"))
                         .build(),
                     BrowserMediaItem.FLAG_PLAYABLE
@@ -337,7 +337,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                         .setMediaId(MediaId.forQuickPickSong(song.id))
                         .setTitle(song.title)
                         .setSubtitle(song.artistsText)
-                        .setIconUri(song.thumbnailUrl?.toUri())
+                        .setIconUri(song.thumbnailUrl.toAutoArtworkUri())
                         .setExtras(groupExtras("Quick picks"))
                         .build(),
                     BrowserMediaItem.FLAG_PLAYABLE
@@ -355,8 +355,8 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                             ?.takeIf { it.isNotBlank() }
                             ?: album.year
                     )
-                    .setIconUri(album.thumbnail?.url?.toUri())
-                    .setExtras(groupExtras("Related albums", gridStyle = true))
+                    .setIconUri(album.thumbnail?.url.toAutoArtworkUri())
+                    .setExtras(groupExtras("Related albums", childPlayableStyle = CONTENT_STYLE_LIST_ITEM_HINT_VALUE))
                     .build(),
                 BrowserMediaItem.FLAG_BROWSABLE
             )
@@ -368,8 +368,8 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                     .setMediaId(MediaId.forRemoteArtistBrowse(artist.key))
                     .setTitle(artist.info?.name ?: "Artist")
                     .setSubtitle(artist.subscribersCountText)
-                    .setIconUri(artist.thumbnail?.url?.toUri())
-                    .setExtras(groupExtras("Similar artists", gridStyle = true))
+                    .setIconUri(artist.thumbnail?.url.toAutoArtworkUri())
+                    .setExtras(groupExtras("Similar artists", childPlayableStyle = CONTENT_STYLE_LIST_ITEM_HINT_VALUE))
                     .build(),
                 BrowserMediaItem.FLAG_BROWSABLE
             )
@@ -385,8 +385,8 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                     .setMediaId(MediaId.forRemotePlaylistBrowse(playlist.key))
                     .setTitle(playlist.info?.name ?: "Playlist")
                     .setSubtitle(subtitle)
-                    .setIconUri(playlist.thumbnail?.url?.toUri())
-                    .setExtras(groupExtras("Playlists you might like", gridStyle = true))
+                    .setIconUri(playlist.thumbnail?.url.toAutoArtworkUri())
+                    .setExtras(groupExtras("Playlists you might like", childPlayableStyle = CONTENT_STYLE_LIST_ITEM_HINT_VALUE))
                     .build(),
                 BrowserMediaItem.FLAG_BROWSABLE
             )
@@ -442,7 +442,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                 .setMediaId(MediaId.favoritesBrowse)
                 .setTitle("Favorites")
                 .setIconUri(uriFor(R.drawable.heart))
-                .setExtras(groupExtras("Library"))
+                .setExtras(listChildrenExtras())
                 .build(),
             BrowserMediaItem.FLAG_BROWSABLE
         )
@@ -452,7 +452,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                 .setMediaId(MediaId.offlineBrowse)
                 .setTitle("Offline")
                 .setIconUri(uriFor(R.drawable.airplane))
-                .setExtras(groupExtras("Library"))
+                .setExtras(listChildrenExtras())
                 .build(),
             BrowserMediaItem.FLAG_BROWSABLE
         )
@@ -463,8 +463,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
             val cover = Database.playlistThumbnailUrls(preview.playlist.id).first().firstOrNull()
             items += preview.asBrowsablePlaylistItem(
                 isBlend = true,
-                coverUrl = cover,
-                groupTitle = "Blends"
+                coverUrl = cover
             )
         }
 
@@ -477,8 +476,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
             val cover = Database.playlistThumbnailUrls(preview.playlist.id).first().firstOrNull()
             items += preview.asBrowsablePlaylistItem(
                 isBlend = false,
-                coverUrl = cover,
-                groupTitle = "Playlists"
+                coverUrl = cover
             )
         }
 
@@ -658,7 +656,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                     .setMediaId(MediaId.forCollectionTrack(collectionKey, index))
                     .setTitle(mediaItem.mediaMetadata.title ?: "Unknown")
                     .setSubtitle(mediaItem.mediaMetadata.artist)
-                    .setIconUri(mediaItem.mediaMetadata.artworkUri)
+                    .setIconUri(mediaItem.mediaMetadata.artworkUri?.toString().toAutoArtworkUri())
                     .build(),
                 BrowserMediaItem.FLAG_PLAYABLE
             )
@@ -676,7 +674,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                             .setMediaId(MediaId.forRecent(item.mediaId))
                             .setTitle(item.mediaMetadata.title ?: "ViMusic")
                             .setSubtitle(item.mediaMetadata.artist)
-                            .setIconUri(item.mediaMetadata.artworkUri)
+                            .setIconUri(item.mediaMetadata.artworkUri?.toString().toAutoArtworkUri())
                             .build(),
                         BrowserMediaItem.FLAG_PLAYABLE
                     )
@@ -714,7 +712,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                         .setMediaId(MediaId.forRecent(fallbackSong.id))
                         .setTitle(fallbackSong.title)
                         .setSubtitle(fallbackSong.artistsText)
-                        .setIconUri(fallbackSong.thumbnailUrl?.toUri())
+                        .setIconUri(fallbackSong.thumbnailUrl.toAutoArtworkUri())
                         .build(),
                     BrowserMediaItem.FLAG_PLAYABLE
                 )
@@ -743,15 +741,32 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
         return items
     }
 
-    private fun groupExtras(groupTitle: String, gridStyle: Boolean = false): Bundle = bundleOf(
-        CONTENT_STYLE_GROUP_TITLE_HINT to groupTitle,
-        CONTENT_STYLE_BROWSABLE_HINT to if (gridStyle) {
-            CONTENT_STYLE_GRID_ITEM_HINT_VALUE
-        } else {
-            CONTENT_STYLE_LIST_ITEM_HINT_VALUE
-        },
+    private fun listChildrenExtras(): Bundle = bundleOf(
+        CONTENT_STYLE_BROWSABLE_HINT to CONTENT_STYLE_LIST_ITEM_HINT_VALUE,
         CONTENT_STYLE_PLAYABLE_HINT to CONTENT_STYLE_LIST_ITEM_HINT_VALUE
     )
+
+    private fun gridBrowsableChildrenExtras(): Bundle = bundleOf(
+        CONTENT_STYLE_BROWSABLE_HINT to CONTENT_STYLE_GRID_ITEM_HINT_VALUE,
+        CONTENT_STYLE_PLAYABLE_HINT to CONTENT_STYLE_LIST_ITEM_HINT_VALUE
+    )
+
+    private fun groupExtras(
+        groupTitle: String,
+        childPlayableStyle: Int = CONTENT_STYLE_LIST_ITEM_HINT_VALUE
+    ): Bundle = bundleOf(
+        CONTENT_STYLE_GROUP_TITLE_HINT to groupTitle,
+        CONTENT_STYLE_BROWSABLE_HINT to CONTENT_STYLE_LIST_ITEM_HINT_VALUE,
+        CONTENT_STYLE_PLAYABLE_HINT to childPlayableStyle
+    )
+
+    private fun String?.toAutoArtworkUri(size: Int = 512): Uri? {
+        val raw = this?.takeIf { it.isNotBlank() } ?: return null
+        val upgraded = raw
+            .replace(YOUTUBE_WH_THUMBNAIL_REGEX, "=w$size-h$size")
+            .replace(YOUTUBE_S_THUMBNAIL_REGEX, "=s$size")
+        return upgraded.toUri()
+    }
 
     private fun uriFor(@DrawableRes id: Int) = Uri.Builder()
         .scheme(ContentResolver.SCHEME_ANDROID_RESOURCE)
@@ -775,6 +790,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                 .setMediaId(MediaId.quickPicks)
                 .setTitle("Quick picks")
                 .setIconUri(uriFor(R.drawable.sparkles))
+                .setExtras(gridBrowsableChildrenExtras())
                 .build(),
             BrowserMediaItem.FLAG_BROWSABLE
         )
@@ -785,6 +801,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                 .setMediaId(MediaId.songs)
                 .setTitle("Songs")
                 .setIconUri(uriFor(R.drawable.musical_notes))
+                .setExtras(listChildrenExtras())
                 .build(),
             BrowserMediaItem.FLAG_BROWSABLE
         )
@@ -795,6 +812,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                 .setMediaId(MediaId.playlists)
                 .setTitle("Playlists")
                 .setIconUri(uriFor(R.drawable.playlist))
+                .setExtras(gridBrowsableChildrenExtras())
                 .build(),
             BrowserMediaItem.FLAG_BROWSABLE
         )
@@ -805,6 +823,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                 .setMediaId(MediaId.artists)
                 .setTitle("Artists")
                 .setIconUri(uriFor(R.drawable.person))
+                .setExtras(gridBrowsableChildrenExtras())
                 .build(),
             BrowserMediaItem.FLAG_BROWSABLE
         )
@@ -815,6 +834,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                 .setMediaId(MediaId.albums)
                 .setTitle("Albums")
                 .setIconUri(uriFor(R.drawable.disc))
+                .setExtras(gridBrowsableChildrenExtras())
                 .build(),
             BrowserMediaItem.FLAG_BROWSABLE
         )
@@ -825,7 +845,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                 .setMediaId(MediaId.forSong(id))
                 .setTitle(title)
                 .setSubtitle(artistsText)
-                .setIconUri(thumbnailUrl?.toUri())
+                .setIconUri(thumbnailUrl.toAutoArtworkUri())
                 .build(),
             BrowserMediaItem.FLAG_PLAYABLE
         )
@@ -845,11 +865,11 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                 if (isBlend) "Blend · $songCount songs" else "$songCount songs"
             )
             .setIconUri(
-                coverUrl?.toUri() ?: uriFor(if (isBlend) R.drawable.sparkles else R.drawable.playlist)
+                coverUrl.toAutoArtworkUri() ?: uriFor(if (isBlend) R.drawable.sparkles else R.drawable.playlist)
             )
-        if (groupTitle != null) {
-            builder.setExtras(groupExtras(groupTitle))
-        }
+        builder.setExtras(
+            if (groupTitle != null) groupExtras(groupTitle) else listChildrenExtras()
+        )
         return BrowserMediaItem(builder.build(), BrowserMediaItem.FLAG_BROWSABLE)
     }
 
@@ -858,7 +878,8 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
             BrowserMediaDescription.Builder()
                 .setMediaId(MediaId.forArtistBrowse(id))
                 .setTitle(name ?: "Artist")
-                .setIconUri(thumbnailUrl?.toUri() ?: uriFor(R.drawable.person))
+                .setIconUri(thumbnailUrl.toAutoArtworkUri() ?: uriFor(R.drawable.person))
+                .setExtras(listChildrenExtras())
                 .build(),
             BrowserMediaItem.FLAG_BROWSABLE
         )
@@ -874,7 +895,8 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                         year?.takeIf { it.isNotBlank() }
                     ).joinToString(" · ").takeIf { it.isNotBlank() }
                 )
-                .setIconUri(thumbnailUrl?.toUri() ?: uriFor(R.drawable.disc))
+                .setIconUri(thumbnailUrl.toAutoArtworkUri() ?: uriFor(R.drawable.disc))
+                .setExtras(listChildrenExtras())
                 .build(),
             BrowserMediaItem.FLAG_BROWSABLE
         )
@@ -1245,6 +1267,8 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
     }
 
     private companion object {
+        val YOUTUBE_WH_THUMBNAIL_REGEX = Regex("=w\\d+-h\\d+")
+        val YOUTUBE_S_THUMBNAIL_REGEX = Regex("=s\\d+")
         const val DEFAULT_QUICK_PICKS_SEED_ID = "J7p4bzqLvCw"
         const val QUICK_PICKS_CACHE_TTL_MS = 10 * 60 * 1000L
         const val REMOTE_BROWSE_TIMEOUT_MS = 4_500L
