@@ -6,6 +6,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
+import java.io.IOException
 
 /**
  * Wraps an HTTP [DataSource] and splits large or open-ended upstream requests into
@@ -17,15 +18,17 @@ import androidx.media3.datasource.TransferListener
  */
 class ChunkedDataSource(
     private val upstream: DataSource,
-    private val chunkSize: Long = DEFAULT_CHUNK_SIZE
+    private val chunkSize: Long = DEFAULT_CHUNK_SIZE,
+    private val onUpstreamError: ((videoId: String?, error: IOException) -> Unit)? = null
 ) : DataSource {
 
     class Factory(
         private val upstreamFactory: DataSource.Factory,
-        private val chunkSize: Long = DEFAULT_CHUNK_SIZE
+        private val chunkSize: Long = DEFAULT_CHUNK_SIZE,
+        private val onUpstreamError: ((videoId: String?, error: IOException) -> Unit)? = null
     ) : DataSource.Factory {
         override fun createDataSource(): DataSource =
-            ChunkedDataSource(upstreamFactory.createDataSource(), chunkSize)
+            ChunkedDataSource(upstreamFactory.createDataSource(), chunkSize, onUpstreamError)
     }
 
     private var originalDataSpec: DataSpec? = null
@@ -47,7 +50,12 @@ class ChunkedDataSource(
         isChunked = false
 
         if (dataSpec.length != C.LENGTH_UNSET.toLong() && dataSpec.length <= chunkSize) {
-            val opened = upstream.open(dataSpec)
+            val opened = try {
+                upstream.open(dataSpec)
+            } catch (e: IOException) {
+                onUpstreamError?.invoke(dataSpec.key, e)
+                throw e
+            }
             upstreamOpen = true
             return opened
         }
@@ -58,12 +66,14 @@ class ChunkedDataSource(
             minOf(chunkSize, dataSpec.length)
         }
 
-        val firstSpec = dataSpec.buildUpon()
-            .setPosition(currentPosition)
-            .setLength(firstChunkLength)
-            .build()
+        val firstSpec = dataSpec.subrange(0L, firstChunkLength)
 
-        val openedLength = upstream.open(firstSpec)
+        val openedLength = try {
+            upstream.open(firstSpec)
+        } catch (e: IOException) {
+            onUpstreamError?.invoke(dataSpec.key, e)
+            throw e
+        }
         upstreamOpen = true
 
         totalResourceLength = parseTotalLengthFromContentRange(upstream.responseHeaders)
@@ -97,7 +107,12 @@ class ChunkedDataSource(
         while (true) {
             if (!upstreamOpen) return C.RESULT_END_OF_INPUT
 
-            val bytesRead = upstream.read(buffer, offset, length)
+            val bytesRead = try {
+                upstream.read(buffer, offset, length)
+            } catch (e: IOException) {
+                onUpstreamError?.invoke(originalDataSpec?.key, e)
+                throw e
+            }
             if (bytesRead != C.RESULT_END_OF_INPUT) {
                 currentPosition += bytesRead
                 if (remainingRequested != C.LENGTH_UNSET.toLong()) {
@@ -124,10 +139,7 @@ class ChunkedDataSource(
             if (nextChunkLength <= 0L) return C.RESULT_END_OF_INPUT
 
             val spec = originalDataSpec ?: return C.RESULT_END_OF_INPUT
-            val nextSpec = spec.buildUpon()
-                .setPosition(currentPosition)
-                .setLength(nextChunkLength)
-                .build()
+            val nextSpec = spec.subrange(currentPosition - spec.position, nextChunkLength)
 
             try {
                 upstream.open(nextSpec)
@@ -139,6 +151,10 @@ class ChunkedDataSource(
                 if (e.responseCode == 416) {
                     return C.RESULT_END_OF_INPUT
                 }
+                onUpstreamError?.invoke(spec.key, e)
+                throw e
+            } catch (e: IOException) {
+                onUpstreamError?.invoke(spec.key, e)
                 throw e
             }
         }

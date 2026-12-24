@@ -160,7 +160,7 @@ fun Thumbnail(
                 isDisplayed = error != null,
                 message = lastErrorInfo?.message ?: "Playback failed",
                 detail = lastErrorInfo?.detail,
-                onDismiss = player::prepare
+                onDismiss = binder::retryPlayback
             )
         }
     }

@@ -9,7 +9,6 @@ import io.ktor.client.request.prepareGet
 import io.ktor.client.request.setBody
 import io.ktor.http.HttpHeaders
 import io.ktor.http.URLProtocol
-import io.ktor.http.isSuccess
 import io.ktor.http.path
 import io.ktor.utils.io.CancellationException
 import it.vfsfitvnm.innertube.Innertube
@@ -20,6 +19,9 @@ import it.vfsfitvnm.innertube.models.PlayerResponse
 import it.vfsfitvnm.innertube.models.bodies.PlayerBody
 import it.vfsfitvnm.innertube.utils.runCatchingNonCancellable
 import kotlinx.serialization.Serializable
+import java.io.IOException
+import java.net.UnknownHostException
+import java.nio.channels.UnresolvedAddressException
 
 private const val playerHost = "www.youtube.com"
 private const val iosApiKey = "AIzaSyB-63vPrdThhKuerbB2N_l7Kwwcxj6yUAc"
@@ -59,6 +61,19 @@ private var cachedVisitorData: String? = null
 
 @Volatile
 private var cachedVisitorDataFetchedAtMs: Long = 0L
+
+class StreamRejectedException(val statusCode: Int) :
+    IOException("YouTube rejected the audio stream (HTTP $statusCode)")
+
+fun Innertube.invalidateVisitorData() {
+    cachedVisitorData = null
+    cachedVisitorDataFetchedAtMs = 0L
+}
+
+private fun Throwable.isOfflineError(): Boolean =
+    generateSequence(this) { it.cause }.any {
+        it is UnknownHostException || it is UnresolvedAddressException
+    }
 
 internal suspend fun Innertube.fetchVisitorData(refresh: Boolean = false): String? {
     val now = System.currentTimeMillis()
@@ -109,11 +124,29 @@ internal suspend fun Innertube.requestPlayer(body: PlayerBody, context: Context)
         mask(playerMask)
     }.body()
 
+private sealed class ProbeResult {
+    object Ok : ProbeResult()
+    data class Rejected(val statusCode: Int) : ProbeResult()
+    object Offline : ProbeResult()
+    object TransientFailure : ProbeResult()
+}
+
+private suspend fun probeStreamUrlAtOffset(
+    url: String,
+    userAgent: String?,
+    offset: Long
+): Int = streamProbeClient.prepareGet(url) {
+    userAgent?.let { header(HttpHeaders.UserAgent, it) }
+    header(HttpHeaders.Range, "bytes=$offset-$offset")
+}.execute { response ->
+    response.status.value
+}
+
 private suspend fun probeStreamUrl(
     url: String,
     userAgent: String?,
     contentLength: Long? = null
-): Boolean = try {
+): ProbeResult = try {
     // Clients like IOS/ANDROID often allow the first 1 MiB and return 403 past it.
     // Probe past 1 MiB when the track is longer than 1 MiB.
     val offset = if (contentLength != null && contentLength > probeDeepOffsetBytes) {
@@ -121,16 +154,19 @@ private suspend fun probeStreamUrl(
     } else {
         0L
     }
-    streamProbeClient.prepareGet(url) {
-        userAgent?.let { header(HttpHeaders.UserAgent, it) }
-        header(HttpHeaders.Range, "bytes=$offset-$offset")
-    }.execute { response ->
-        response.status.isSuccess()
+    var status = probeStreamUrlAtOffset(url, userAgent, offset)
+    if (status == 416 && offset > 0L) {
+        status = probeStreamUrlAtOffset(url, userAgent, 0L)
+    }
+    when (status) {
+        in 200..299 -> ProbeResult.Ok
+        403, 404, 410 -> ProbeResult.Rejected(status)
+        else -> ProbeResult.TransientFailure
     }
 } catch (e: CancellationException) {
     throw e
 } catch (e: Exception) {
-    false
+    if (e.isOfflineError()) ProbeResult.Offline else ProbeResult.TransientFailure
 }
 
 data class PlayerStream(
@@ -147,7 +183,8 @@ suspend fun Innertube.player(
     preferredContentLength: Long? = null
 ) = runCatchingNonCancellable {
     var rejected: PlayerStream? = null
-    var deadUrl: PlayerStream? = null
+    var unverifiedStream: PlayerStream? = null
+    var rejectedStatusCode: Int? = null
     var failure: Exception? = null
 
     for (context in playerContexts) {
@@ -169,6 +206,7 @@ suspend fun Innertube.player(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (e.isOfflineError()) throw e
                 failure = e
                 null
             } ?: continue
@@ -212,22 +250,48 @@ suspend fun Innertube.player(
                 } else {
                     candidates.take(3)
                 }
+                var sawTransientProbeFailure = false
                 for (format in formatsToProbe) {
                     val url = format.url ?: continue
-                    if (probeStreamUrl(url, effectiveContext.client.userAgent, format.contentLength)) {
-                        return@runCatchingNonCancellable PlayerStream(response, effectiveContext, format)
+                    when (val probe = probeStreamUrl(url, effectiveContext.client.userAgent, format.contentLength)) {
+                        ProbeResult.Ok -> {
+                            return@runCatchingNonCancellable PlayerStream(response, effectiveContext, format)
+                        }
+
+                        is ProbeResult.Rejected -> {
+                            if (rejectedStatusCode == null) {
+                                rejectedStatusCode = probe.statusCode
+                            }
+                        }
+
+                        ProbeResult.Offline -> {
+                            throw UnknownHostException("Unable to reach audio stream host")
+                        }
+
+                        ProbeResult.TransientFailure -> {
+                            sawTransientProbeFailure = true
+                        }
                     }
                 }
-                if (deadUrl == null) {
-                    deadUrl = PlayerStream(response, effectiveContext, candidates.first())
+                if (sawTransientProbeFailure && unverifiedStream == null) {
+                    unverifiedStream = PlayerStream(response, effectiveContext, candidates.first())
                 }
-            } else if (rejected == null) {
-                rejected = PlayerStream(response, effectiveContext, candidates.firstOrNull())
+            } else {
+                if (rejected == null) {
+                    rejected = PlayerStream(response, effectiveContext, candidates.firstOrNull())
+                }
+                // Only spend a second VisionOS attempt refreshing visitorData when the
+                // rejection could plausibly be visitorData/session related.
+                if (response.playabilityStatus?.status != "LOGIN_REQUIRED") {
+                    break
+                }
             }
         }
     }
 
-    (deadUrl ?: rejected)?.let { return@runCatchingNonCancellable it }
+    unverifiedStream?.let { return@runCatchingNonCancellable it }
+    rejectedStatusCode?.let { throw StreamRejectedException(it) }
+    rejected?.let { return@runCatchingNonCancellable it }
 
     throw failure ?: error("No player response")
 }

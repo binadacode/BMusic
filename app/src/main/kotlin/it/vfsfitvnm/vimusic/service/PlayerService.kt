@@ -51,6 +51,7 @@ import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
@@ -76,6 +77,7 @@ import androidx.media3.exoplayer.audio.SonicAudioProcessor
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.mkv.MatroskaExtractor
 import androidx.media3.extractor.mp4.FragmentedMp4Extractor
@@ -86,6 +88,7 @@ import it.vfsfitvnm.innertube.models.AudioQuality
 import it.vfsfitvnm.innertube.models.NavigationEndpoint
 import it.vfsfitvnm.innertube.models.bodies.PlayerBody
 import it.vfsfitvnm.innertube.models.bodies.SearchBody
+import it.vfsfitvnm.innertube.requests.invalidateVisitorData
 import it.vfsfitvnm.innertube.requests.player
 import it.vfsfitvnm.innertube.requests.searchPage
 import it.vfsfitvnm.innertube.utils.from
@@ -142,6 +145,8 @@ import it.vfsfitvnm.vimusic.utils.trackLoopEnabledKey
 import it.vfsfitvnm.vimusic.utils.audioCodecKey
 import it.vfsfitvnm.vimusic.utils.audioQualityKey
 import it.vfsfitvnm.vimusic.utils.volumeNormalizationKey
+import java.io.IOException
+import java.util.Collections
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.system.exitProcess
@@ -278,7 +283,45 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     private var foregroundNotificationId: Int? = null
 
     private val streamSources = LinkedHashMap<String, StreamSource>(4, 0.75f, true)
-    private var lastAutoRecoveryMediaId: String? = null
+    private val recoveryTracker = PlaybackRecoveryTracker()
+    private val evictedForRefreshVideoIds = Collections.synchronizedSet(HashSet<String>())
+    private val refreshedAfterErrorAtMs = Collections.synchronizedMap(HashMap<String, Long>())
+    private var pendingRecoveryRunnable: Runnable? = null
+
+    private fun cancelPendingRecovery() {
+        pendingRecoveryRunnable?.let { handler.removeCallbacks(it) }
+        pendingRecoveryRunnable = null
+    }
+
+    private fun clearRefreshTracking(videoId: String? = null) {
+        if (videoId == null) {
+            evictedForRefreshVideoIds.clear()
+            refreshedAfterErrorAtMs.clear()
+        } else {
+            evictedForRefreshVideoIds.remove(videoId)
+            refreshedAfterErrorAtMs.remove(videoId)
+        }
+    }
+
+    private fun evictStreamForRefresh(videoId: String, invalidateVisitorData: Boolean) {
+        removeStreamSource(videoId)
+        evictedForRefreshVideoIds.add(videoId)
+        if (invalidateVisitorData) {
+            Innertube.invalidateVisitorData()
+        }
+    }
+
+    private fun handleUpstreamError(videoId: String?, error: IOException) {
+        val id = videoId ?: return
+        val httpError = generateSequence<Throwable>(error) { it.cause }
+            .firstNotNullOfOrNull { it as? HttpDataSource.InvalidResponseCodeException }
+        if (httpError != null) {
+            when (httpError.responseCode) {
+                403, 410 -> evictStreamForRefresh(id, invalidateVisitorData = true)
+                404, 416 -> evictStreamForRefresh(id, invalidateVisitorData = false)
+            }
+        }
+    }
 
     private fun getValidStreamSource(videoId: String): StreamSource? = synchronized(streamSources) {
         val source = streamSources[videoId] ?: return null
@@ -474,6 +517,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     }
 
     override fun onDestroy() {
+        cancelPendingRecovery()
         maybeSavePlayerQueue()
         stopLiveBlendSessionInternal(clearRemote = false)
 
@@ -551,7 +595,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-        lastAutoRecoveryMediaId = null
+        cancelPendingRecovery()
+        recoveryTracker.onTrackChanged(mediaItem?.mediaId)
+        clearRefreshTracking()
         maybeRecoverPlaybackError()
         maybeNormalizeVolume()
         maybeProcessRadio()
@@ -635,50 +681,99 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
     override fun onPlayerError(error: PlaybackException) {
         Log.e("PlayerService", "Playback error: code=${error.errorCodeName}", error)
-        clearStreamSources()
+        cancelPendingRecovery()
 
         val mediaId = player.currentMediaItem?.mediaId ?: return
-        if (lastAutoRecoveryMediaId == mediaId) return
+        val hasCachedSpans = runCatching { cache.getCachedSpans(mediaId).isNotEmpty() }.getOrDefault(false)
+        val alreadyRefreshedUrl = refreshedAfterErrorAtMs[mediaId]?.let { refreshedAt ->
+            System.currentTimeMillis() - refreshedAt < PlaybackRecoveryTracker.HEALTHY_RESET_WINDOW_MS
+        } == true
+        val resumePosition = player.currentPosition.coerceAtLeast(0L)
 
-        val isFormatMismatch = error.hasCause<StreamFormatMismatchException>()
-        val shouldEvictCache = isFormatMismatch || when (error.errorCode) {
-            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
-            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
-            PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
-            PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
-            PlaybackException.ERROR_CODE_DECODING_FAILED,
-            PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE -> true
-            else -> false
+        val action = recoveryTracker.decide(
+            currentMediaId = mediaId,
+            error = error,
+            hasCachedSpans = hasCachedSpans,
+            alreadyRefreshedUrl = alreadyRefreshedUrl,
+            playWhenReady = player.playWhenReady,
+            currentPositionMs = resumePosition
+        )
+
+        if (action == null) {
+            removeStreamSource(mediaId)
+            return
         }
-        val shouldAutoRecover = shouldEvictCache ||
-            error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
 
-        if (!shouldAutoRecover) return
-
-        lastAutoRecoveryMediaId = mediaId
-        if (shouldEvictCache) {
+        if (action.clearStreamSource) {
+            evictStreamForRefresh(mediaId, invalidateVisitorData = action.invalidateVisitorData)
+        } else if (action.invalidateVisitorData) {
+            Innertube.invalidateVisitorData()
+        }
+        if (action.evictCache) {
             runCatching { cache.removeResource(mediaId) }
         }
 
         val resumeIndex = player.currentMediaItemIndex
-        val resumePosition = player.currentPosition.coerceAtLeast(0L)
         Log.w(
             "PlayerService",
-            "Auto-recovering ${error.errorCodeName} for $mediaId (evictCache=$shouldEvictCache, pos=${resumePosition}ms)"
+            "Auto-recovering ${error.errorCodeName} for $mediaId " +
+                "(category=${action.category}, delay=${action.delayMs}ms, evictCache=${action.evictCache}, pos=${resumePosition}ms)"
         )
+
+        val executeRecovery = Runnable {
+            pendingRecoveryRunnable = null
+            if (player.currentMediaItem?.mediaId != mediaId || player.playerError == null) return@Runnable
+            if (action.category == RecoveryCategory.TRANSIENT_STREAM && !player.playWhenReady) return@Runnable
+
+            val targetIndex = player.currentMediaItemIndex.takeIf { it != C.INDEX_UNSET } ?: resumeIndex
+            if (targetIndex != C.INDEX_UNSET) {
+                player.seekTo(targetIndex, resumePosition)
+            }
+            player.prepare()
+        }
+
+        if (action.delayMs <= 0L) {
+            executeRecovery.run()
+        } else {
+            pendingRecoveryRunnable = executeRecovery
+            handler.postDelayed(executeRecovery, action.delayMs)
+        }
+    }
+
+    private fun retryCurrentPlayback(forceFresh: Boolean) {
+        cancelPendingRecovery()
+        val mediaId = player.currentMediaItem?.mediaId
+        recoveryTracker.reset(mediaId)
+        clearRefreshTracking(mediaId)
+
+        if (forceFresh) {
+            if (mediaId != null) {
+                removeStreamSource(mediaId)
+            } else {
+                clearStreamSources()
+            }
+            Innertube.invalidateVisitorData()
+
+            val currentError = player.playerError
+            if (mediaId != null && currentError != null) {
+                val category = PlaybackRecoveryTracker.classifyError(
+                    error = currentError,
+                    hasCachedSpans = true,
+                    alreadyRefreshedUrl = false,
+                    playWhenReady = true
+                )
+                if (category == RecoveryCategory.CORRUPT_CACHE || category == RecoveryCategory.FORMAT_MISMATCH) {
+                    runCatching { cache.removeResource(mediaId) }
+                }
+            }
+        }
+
+        val resumeIndex = player.currentMediaItemIndex
+        val resumePosition = player.currentPosition.coerceAtLeast(0L)
         if (resumeIndex != C.INDEX_UNSET) {
             player.seekTo(resumeIndex, resumePosition)
         }
         player.prepare()
-    }
-
-    private inline fun <reified T : Throwable> Throwable.hasCause(): Boolean {
-        var current: Throwable? = this
-        while (current != null) {
-            if (current is T) return true
-            current = current.cause
-        }
-        return false
     }
 
     private fun maybeRecoverPlaybackError() {
@@ -915,7 +1010,11 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         handler.post {
             if (player.mediaItemCount > 0) {
                 if (player.playbackState == Player.STATE_IDLE) {
-                    player.prepare()
+                    if (player.playerError != null) {
+                        retryCurrentPlayback(forceFresh = true)
+                    } else {
+                        player.prepare()
+                    }
                 } else if (player.playbackState == Player.STATE_ENDED && playWhenReady) {
                     player.seekToDefaultPosition(0)
                 }
@@ -1089,8 +1188,14 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 Player.EVENT_POSITION_DISCONTINUITY
             )
         ) {
-            if (player.playbackState == Player.STATE_READY && player.playerError == null) {
-                lastAutoRecoveryMediaId = null
+            if (events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED) && !player.playWhenReady) {
+                cancelPendingRecovery()
+            }
+            if (player.playbackState == Player.STATE_READY && player.playerError == null && player.isPlaying) {
+                val currentMediaId = player.currentMediaItem?.mediaId
+                if (recoveryTracker.onPlaybackHealthy(currentMediaId, true, player.currentPosition)) {
+                    clearRefreshTracking(currentMediaId)
+                }
             }
             syncPlaybackNotifications(forceLiveUpdate = true)
             scheduleLiveBlendPush(force = false)
@@ -1793,7 +1898,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             setUpstreamDataSourceFactory(
                 ChunkedDataSource.Factory(
                     upstreamFactory = httpDataSourceFactory,
-                    chunkSize = StreamChunkLength
+                    chunkSize = StreamChunkLength,
+                    onUpstreamError = ::handleUpstreamError
                 )
             )
         }
@@ -1949,6 +2055,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                     }
 
                     urlResult?.getOrThrow()?.let { source ->
+                        if (evictedForRefreshVideoIds.remove(videoId)) {
+                            refreshedAfterErrorAtMs[videoId] = System.currentTimeMillis()
+                        }
+
                         val matchesCache = !hasExistingSpans || formatMatchesCache(
                             cachedItag = cachedItag,
                             cachedContentLength = cachedFormatLength,
@@ -1958,15 +2068,19 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                         if (!matchesCache) {
                             // Never mix bytes from two different itags/containers under the same cache key.
                             runCatching { cache.removeResource(videoId) }
+                            applyCachedFormatMetadata(videoId, source.itag, source.contentLength)
+                            putStreamSource(videoId, source)
                             if (dataSpec.position > 0L) {
                                 // Container header at position 0 was parsed from the old format; abort
-                                // cleanly so onPlayerError immediately restarts from the clean cache.
+                                // cleanly so onPlayerError immediately restarts from the clean cache
+                                // using the newly resolved streamSource without re-fetching.
                                 throw StreamFormatMismatchException()
                             }
+                        } else {
+                            applyCachedFormatMetadata(videoId, source.itag, source.contentLength)
+                            putStreamSource(videoId, source)
                         }
 
-                        applyCachedFormatMetadata(videoId, source.itag, source.contentLength)
-                        putStreamSource(videoId, source)
                         dataSpec.withStreamSource(source)
                     } ?: throw PlaybackException(
                         null,
@@ -1978,8 +2092,26 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
     }
 
+    private fun createLoadErrorHandlingPolicy(): LoadErrorHandlingPolicy {
+        return PlaybackLoadErrorHandlingPolicy { videoId, exception, errorCount ->
+            val id = videoId ?: return@PlaybackLoadErrorHandlingPolicy
+            val httpError = generateSequence<Throwable>(exception) { it.cause }
+                .firstNotNullOfOrNull { it as? HttpDataSource.InvalidResponseCodeException }
+            if (httpError != null) {
+                when (httpError.responseCode) {
+                    403, 410 -> evictStreamForRefresh(id, invalidateVisitorData = true)
+                    404 -> evictStreamForRefresh(id, invalidateVisitorData = false)
+                }
+            } else if (errorCount >= 2) {
+                // Second transient network retry: evict cached URL in case IP/network changed.
+                evictStreamForRefresh(id, invalidateVisitorData = false)
+            }
+        }
+    }
+
     private fun createMediaSourceFactory(): MediaSource.Factory {
         return DefaultMediaSourceFactory(createDataSourceFactory(), createExtractorsFactory())
+            .setLoadErrorHandlingPolicy(createLoadErrorHandlingPolicy())
     }
 
     private fun createLoadControl(): LoadControl {
@@ -2072,6 +2204,12 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         fun playOrResumeDefault() {
             loadDefaultQueue(playWhenReady = true)
+        }
+
+        fun retryPlayback() {
+            handler.post {
+                retryCurrentPlayback(forceFresh = true)
+            }
         }
 
         fun playFromSearchQuery(query: String?, playWhenReady: Boolean = true) {

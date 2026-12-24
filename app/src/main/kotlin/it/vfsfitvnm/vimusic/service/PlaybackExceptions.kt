@@ -2,6 +2,7 @@ package it.vfsfitvnm.vimusic.service
 
 import androidx.media3.common.PlaybackException
 import androidx.media3.datasource.HttpDataSource
+import it.vfsfitvnm.innertube.requests.StreamRejectedException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -65,6 +66,18 @@ fun PlaybackException.toPlaybackErrorInfo(): PlaybackErrorInfo {
         return PlaybackErrorInfo(
             message = "YouTube returned a different song than requested",
             detail = "VIDEO_ID_MISMATCH · Tap to retry"
+        )
+    }
+
+    causes.firstNotNullOfOrNull { it as? StreamRejectedException }?.let { e ->
+        val message = when (e.statusCode) {
+            403 -> "YouTube denied access to the audio stream (HTTP 403)"
+            404, 410 -> "Audio stream not found or expired (HTTP ${e.statusCode})"
+            else -> "Audio server rejected stream (HTTP ${e.statusCode})"
+        }
+        return PlaybackErrorInfo(
+            message = message,
+            detail = "HTTP ${e.statusCode} · $errorCodeName · Tap to retry"
         )
     }
 
