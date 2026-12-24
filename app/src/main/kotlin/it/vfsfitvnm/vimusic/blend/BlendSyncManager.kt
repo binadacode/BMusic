@@ -184,6 +184,7 @@ object BlendSyncManager {
 
             onProgress("Mixing blend...")
             val mix = BlendMixer.mix(buckets)
+            val syncedAtMs = System.currentTimeMillis()
 
             // 3. Persist blended playlist & updated metadata atomically
             DatabaseInitializer.Instance.runInTransaction {
@@ -206,18 +207,30 @@ object BlendSyncManager {
                 val summaryText = mix.contributorNames.joinToString(", ").takeIf { it.isNotBlank() }
                 Database.upsert(
                     room.copy(
-                        lastSyncedAt = System.currentTimeMillis(),
-                        contributorSummary = summaryText
+                        lastSyncedAt = syncedAtMs,
+                        contributorSummary = summaryText,
+                        syncedPeopleCount = mix.peopleCount
                     )
                 )
             }
 
             BlendPickerStore.save(playlistId, mix.songPickers)
 
+            // Best-effort sync metadata report to server so the web companion shows latest sync & people count
+            if (!room.hostSecret.isNullOrBlank()) {
+                BlendApiClient.updateRoom(
+                    serverUrl = room.serverUrl,
+                    code = room.roomCode,
+                    hostSecret = room.hostSecret,
+                    lastSyncedAtMs = syncedAtMs,
+                    syncedPeopleCount = mix.peopleCount
+                )
+            }
+
             BlendSyncSummary(
                 totalSongs = mix.songIds.size,
                 sharedSongs = mix.sharedSongCount,
-                contributorCount = mix.contributorNames.size,
+                contributorCount = mix.peopleCount,
                 unmatchedSpotifyTracks = unmatchedSpotify,
                 emptySubmissions = emptySubmissions
             )

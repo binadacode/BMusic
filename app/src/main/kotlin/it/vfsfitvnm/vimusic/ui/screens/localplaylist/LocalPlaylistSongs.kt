@@ -1,5 +1,6 @@
 package it.vfsfitvnm.vimusic.ui.screens.localplaylist
 
+import android.text.format.DateFormat
 import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -28,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -85,10 +87,53 @@ import it.vfsfitvnm.vimusic.utils.secondary
 import it.vfsfitvnm.vimusic.utils.semiBold
 import it.vfsfitvnm.vimusic.utils.toast
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+internal fun formatBlendSyncTime(
+    lastSyncedAtMs: Long,
+    nowMs: Long = System.currentTimeMillis(),
+    timeFormatter: (Long) -> String
+): String {
+    val diffMs = (nowMs - lastSyncedAtMs).coerceAtLeast(0L)
+    val diffMin = diffMs / 60_000L
+    if (diffMin < 1L) return "just now"
+    if (diffMin < 60L) return "${diffMin}m ago"
+
+    val nowCal = Calendar.getInstance().apply { timeInMillis = nowMs }
+    val syncCal = Calendar.getInstance().apply { timeInMillis = lastSyncedAtMs }
+    val sameYear = nowCal.get(Calendar.YEAR) == syncCal.get(Calendar.YEAR)
+    val dayDiff = nowCal.get(Calendar.DAY_OF_YEAR) - syncCal.get(Calendar.DAY_OF_YEAR)
+
+    return when {
+        sameYear && dayDiff == 0 -> "today at ${timeFormatter(lastSyncedAtMs)}"
+        sameYear && dayDiff == 1 -> "yesterday at ${timeFormatter(lastSyncedAtMs)}"
+        else -> SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date(lastSyncedAtMs))
+    }
+}
+
+internal fun resolveBlendPeopleCount(
+    room: BlendRoom,
+    livePeopleCount: Int?
+): Int? {
+    room.syncedPeopleCount?.takeIf { it > 0 }?.let { return it }
+    livePeopleCount?.takeIf { it > 0 }?.let { return it }
+    val fromSummary = room.contributorSummary
+        ?.split(",")
+        ?.map { it.trim() }
+        ?.filter { it.isNotEmpty() }
+        ?.distinctBy { it.lowercase(Locale.ROOT) }
+        ?.size
+    return fromSummary?.takeIf { it > 0 }
+}
 
 @ExperimentalAnimationApi
 @ExperimentalFoundationApi
@@ -117,6 +162,17 @@ fun LocalPlaylistSongs(
     var isSyncingBlend by rememberSaveable { mutableStateOf(false) }
     var syncStatusText by rememberSaveable { mutableStateOf<String?>(null) }
     var isPickingHostSource by rememberSaveable { mutableStateOf(false) }
+    var syncClockNowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(blendRoom?.lastSyncedAt) {
+        syncClockNowMs = System.currentTimeMillis()
+        if (blendRoom?.lastSyncedAt != null) {
+            while (isActive) {
+                delay(30_000L)
+                syncClockNowMs = System.currentTimeMillis()
+            }
+        }
+    }
 
     val activeLiveBlendPlaylistId = binder?.activeLiveBlendPlaylistId?.collectAsState()?.value
     val liveBlendStatus = binder?.liveBlendStatus?.collectAsState()?.value
@@ -134,13 +190,16 @@ fun LocalPlaylistSongs(
             syncStatusText = null
             result.fold(
                 onSuccess = { summary ->
+                    val peopleNote = if (summary.contributorCount > 0) {
+                        " • ${summary.contributorCount} ${if (summary.contributorCount == 1) "person" else "people"}"
+                    } else ""
                     val sharedNote = if (summary.sharedSongs > 0) {
                         " (${summary.sharedSongs} shared)"
                     } else ""
                     val emptyNote = if (summary.emptySubmissions.isNotEmpty()) {
                         " • Couldn't load: ${summary.emptySubmissions.joinToString(", ")}"
                     } else ""
-                    context.toast("Blend synced: ${summary.totalSongs} songs$sharedNote$emptyNote")
+                    context.toast("Blend synced: ${summary.totalSongs} songs$peopleNote$sharedNote$emptyNote")
                 },
                 onFailure = { err ->
                     context.toast(err.message ?: "Failed to sync Blend")
@@ -408,6 +467,26 @@ fun LocalPlaylistSongs(
                                 ?: "Blend • Share link so friends can add playlists",
                             style = typography.xxs.medium,
                             maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        val peopleCount = resolveBlendPeopleCount(
+                            room = room,
+                            livePeopleCount = if (isThisBlendLive) liveBlendStatus?.peopleCount else null
+                        )
+                        val peoplePart = peopleCount?.let { count ->
+                            "$count ${if (count == 1) "person" else "people"}"
+                        }
+                        val lastSyncPart = room.lastSyncedAt?.let { syncedAt ->
+                            val timeFormat = DateFormat.getTimeFormat(context)
+                            "Last synced ${formatBlendSyncTime(syncedAt, syncClockNowMs) { timeFormat.format(Date(it)) }}"
+                        } ?: "Not synced yet"
+                        val syncMetaLine = listOfNotNull(peoplePart, lastSyncPart).joinToString(" • ")
+
+                        BasicText(
+                            text = syncMetaLine,
+                            style = typography.xxs.secondary,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
 

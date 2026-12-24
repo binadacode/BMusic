@@ -32,11 +32,13 @@ function assertStorageConfigured() {
 async function supabaseFetch(endpoint, options = {}) {
   const baseUrl = process.env.SUPABASE_URL.replace(/\/+$/, "");
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const authHeaders = key.startsWith("sb_secret_")
+    ? { apikey: key }
+    : { apikey: key, Authorization: `Bearer ${key}` };
   const resp = await fetch(`${baseUrl}/rest/v1/${endpoint}`, {
     ...options,
     headers: {
-      apikey: key,
-      Authorization: `Bearer ${key}`,
+      ...authHeaders,
       "Content-Type": "application/json",
       ...(options.headers || {}),
     },
@@ -78,13 +80,87 @@ async function writeLocalDb(db) {
   await fs.writeFile(LOCAL_DB_PATH, JSON.stringify(db, null, 2), "utf8");
 }
 
+export function computePeopleCount({ hostName = "Host", submissions = [], members = [] } = {}) {
+  const hostKey = String(hostName || "Host").trim().toLowerCase() || "host";
+  const seenClientIds = new Set(["host"]);
+  const seenNames = new Set([hostKey]);
+  let count = 1; // Host
+
+  for (const sub of submissions || []) {
+    const cid = sanitizeClientId(sub.client_id ?? sub.clientId);
+    const nameKey = String(sub.contributor_name ?? sub.contributorName ?? "").trim().toLowerCase();
+    if (cid) {
+      if (seenClientIds.has(cid)) continue;
+      seenClientIds.add(cid);
+      if (nameKey && nameKey !== "guest") seenNames.add(nameKey);
+      count++;
+    } else if (nameKey) {
+      if (seenNames.has(nameKey)) continue;
+      seenNames.add(nameKey);
+      count++;
+    }
+  }
+
+  for (const m of members || []) {
+    if (m.isHost || m.is_host) continue;
+    const cid = sanitizeClientId(m.clientId ?? m.client_id);
+    if (cid && seenClientIds.has(cid)) continue;
+    if (!m.isOnline) continue;
+    const nameKey = String(m.displayName ?? m.display_name ?? "").trim().toLowerCase();
+    if (nameKey && nameKey !== "guest" && seenNames.has(nameKey)) continue;
+    if (cid) seenClientIds.add(cid);
+    if (nameKey && nameKey !== "guest") seenNames.add(nameKey);
+    count++;
+  }
+
+  return count;
+}
+
+export function computeOnlineCount(hostName = "Host", members = []) {
+  const hostKey = String(hostName || "Host").trim().toLowerCase() || "host";
+  const onlineMembers = (members || []).filter((m) => m.isOnline);
+  let hasHost = false;
+  const seenNames = new Set();
+  let count = 0;
+
+  for (const m of onlineMembers) {
+    if (m.isHost) {
+      if (!hasHost) {
+        hasHost = true;
+        count++;
+        seenNames.add(hostKey);
+      }
+    }
+  }
+
+  for (const m of onlineMembers) {
+    if (m.isHost) continue;
+    const nameKey = String(m.displayName || "").trim().toLowerCase();
+    if (hasHost && nameKey && nameKey === hostKey) continue;
+    if (nameKey && nameKey !== "guest" && seenNames.has(nameKey)) continue;
+    if (nameKey && nameKey !== "guest") seenNames.add(nameKey);
+    count++;
+  }
+
+  return count;
+}
+
 function toPublicRoom(room, submissions = []) {
+  const hostName = room.host_name ?? room.hostName ?? "Host";
+  const rawSyncedPeople = room.synced_people_count ?? room.syncedPeopleCount ?? null;
+  const syncedPeopleCount =
+    rawSyncedPeople !== null && Number.isFinite(Number(rawSyncedPeople))
+      ? Math.max(0, Math.round(Number(rawSyncedPeople)))
+      : null;
   return {
     code: room.code,
     name: room.name,
-    hostName: room.host_name ?? room.hostName ?? "Host",
+    hostName,
     locked: Boolean(room.locked),
     createdAt: room.created_at ?? room.createdAt,
+    lastSyncedAt: room.last_synced_at ?? room.lastSyncedAt ?? null,
+    syncedPeopleCount,
+    peopleCount: computePeopleCount({ hostName, submissions }),
     submissions: submissions.map(toPublicSubmission),
   };
 }
@@ -198,21 +274,60 @@ export async function updateRoom(code, hostSecret, patch) {
   if (typeof patch.locked === "boolean") {
     updates.locked = patch.locked;
   }
+  if (patch.lastSyncedAt === true) {
+    updates.last_synced_at = new Date().toISOString();
+  } else if (typeof patch.lastSyncedAt === "string" && patch.lastSyncedAt.trim()) {
+    const parsedMs = Date.parse(patch.lastSyncedAt);
+    if (Number.isFinite(parsedMs)) {
+      updates.last_synced_at = new Date(parsedMs).toISOString();
+    }
+  } else if (typeof patch.lastSyncedAt === "number" && Number.isFinite(patch.lastSyncedAt) && patch.lastSyncedAt > 0) {
+    updates.last_synced_at = new Date(patch.lastSyncedAt).toISOString();
+  }
+  if (patch.syncedPeopleCount !== undefined && patch.syncedPeopleCount !== null) {
+    const parsedCount = Number(patch.syncedPeopleCount);
+    if (Number.isFinite(parsedCount) && parsedCount >= 0) {
+      updates.synced_people_count = Math.min(500, Math.round(parsedCount));
+    }
+  }
 
   if (Object.keys(updates).length === 0) {
     return { room: toPublicRoom(existing.room, existing.submissions) };
   }
 
   if (useSupabase()) {
-    const rows = await supabaseFetch(
-      `blend_rooms?code=eq.${encodeURIComponent(existing.room.code)}`,
-      {
-        method: "PATCH",
-        headers: { Prefer: "return=representation" },
-        body: JSON.stringify(updates),
+    try {
+      const rows = await supabaseFetch(
+        `blend_rooms?code=eq.${encodeURIComponent(existing.room.code)}`,
+        {
+          method: "PATCH",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify(updates),
+        }
+      );
+      return { room: toPublicRoom(rows[0], existing.submissions) };
+    } catch (err) {
+      const bodyStr = String(err.body || "");
+      const hasSyncCols = "last_synced_at" in updates || "synced_people_count" in updates;
+      if (hasSyncCols && (bodyStr.includes("PGRST204") || bodyStr.includes("last_synced_at") || bodyStr.includes("synced_people_count"))) {
+        const fallbackUpdates = { ...updates };
+        delete fallbackUpdates.last_synced_at;
+        delete fallbackUpdates.synced_people_count;
+        if (Object.keys(fallbackUpdates).length === 0) {
+          return { room: toPublicRoom(existing.room, existing.submissions) };
+        }
+        const rows = await supabaseFetch(
+          `blend_rooms?code=eq.${encodeURIComponent(existing.room.code)}`,
+          {
+            method: "PATCH",
+            headers: { Prefer: "return=representation" },
+            body: JSON.stringify(fallbackUpdates),
+          }
+        );
+        return { room: toPublicRoom(rows[0], existing.submissions) };
       }
-    );
-    return { room: toPublicRoom(rows[0], existing.submissions) };
+      throw err;
+    }
   }
 
   const db = await readLocalDb();
@@ -263,6 +378,12 @@ export async function addSubmission(code, { contributorName, playlist, clientId 
         headers: { Prefer: "return=representation" },
         body: JSON.stringify(row),
       });
+      if (cleanClient) {
+        await upsertRoomMember(existing.room.code, {
+          clientId: cleanClient,
+          displayName: cleanContributor,
+        }).catch(() => {});
+      }
       return { submission: toPublicSubmission(inserted[0]), editToken };
     } catch (err) {
       const bodyStr = String(err.body || "");
@@ -296,6 +417,12 @@ export async function addSubmission(code, { contributorName, playlist, clientId 
   };
   db.submissions.push(created);
   await writeLocalDb(db);
+  if (cleanClient) {
+    await upsertRoomMember(existing.room.code, {
+      clientId: cleanClient,
+      displayName: cleanContributor,
+    }).catch(() => {});
+  }
   return { submission: toPublicSubmission(created), editToken };
 }
 
@@ -367,6 +494,12 @@ export async function replaceSubmission(
         }
       );
       if (!rows?.[0]) return { error: "submission_not_found" };
+      if (cleanClient) {
+        await upsertRoomMember(existing.room.code, {
+          clientId: cleanClient,
+          displayName: cleanContributor,
+        }).catch(() => {});
+      }
       return { submission: toPublicSubmission(rows[0]), editToken: target.edit_token };
     } catch (err) {
       if (err.status === 409 || String(err.body || "").includes("23505")) {
@@ -383,6 +516,12 @@ export async function replaceSubmission(
   if (!localTarget) return { error: "submission_not_found" };
   Object.assign(localTarget, patch, { updated_at: new Date().toISOString() });
   await writeLocalDb(db);
+  if (cleanClient) {
+    await upsertRoomMember(existing.room.code, {
+      clientId: cleanClient,
+      displayName: cleanContributor,
+    }).catch(() => {});
+  }
   return { submission: toPublicSubmission(localTarget), editToken: localTarget.edit_token };
 }
 
@@ -621,15 +760,31 @@ function buildLiveSnapshot(room, submissionMeta, membersRows, voteRows, requeste
       skipCmdTrackId === nowPlaying.trackId
   );
 
+  const hostName = room.host_name ?? room.hostName ?? "Host";
+  const onlineCount = computeOnlineCount(hostName, members);
+  const peopleCount = computePeopleCount({
+    hostName,
+    submissions: submissionMeta.submissions || [],
+    members,
+  });
+  const rawSyncedPeople = room.synced_people_count ?? room.syncedPeopleCount ?? null;
+  const syncedPeopleCount =
+    rawSyncedPeople !== null && Number.isFinite(Number(rawSyncedPeople))
+      ? Math.max(0, Math.round(Number(rawSyncedPeople)))
+      : null;
+
   return {
     serverTime,
     room: {
       code: room.code,
       name: room.name,
-      hostName: room.host_name ?? room.hostName ?? "Host",
+      hostName,
       locked: Boolean(room.locked),
       submissionCount: submissionMeta.count,
       latestSubmissionAt: submissionMeta.latestAt,
+      lastSyncedAt: room.last_synced_at ?? room.lastSyncedAt ?? null,
+      syncedPeopleCount,
+      peopleCount,
     },
     isHostLive,
     nowPlaying,
@@ -637,8 +792,9 @@ function buildLiveSnapshot(room, submissionMeta, membersRows, voteRows, requeste
       ? { trackId: skipCmdTrackId, triggeredAt: skipCmdAt }
       : null,
     members,
-    onlineCount: members.filter((m) => m.isOnline).length,
+    onlineCount,
     onlineGuestCount,
+    peopleCount,
     votes: {
       trackKey: activeTrackKey,
       skipCount,
@@ -658,7 +814,7 @@ async function fetchLiveParts(code) {
     const enc = encodeURIComponent(cleanCode);
     const [rooms, subMetaRows, members, votes] = await Promise.all([
       supabaseFetch(`blend_rooms?code=eq.${enc}&select=*&limit=1`),
-      supabaseFetch(`blend_submissions?room_code=eq.${enc}&select=id,updated_at&order=updated_at.desc`),
+      supabaseFetch(`blend_submissions?room_code=eq.${enc}&select=id,updated_at,contributor_name,client_id&order=updated_at.desc`),
       supabaseFetch(`blend_members?room_code=eq.${enc}&select=*&order=last_seen_at.desc&limit=40`),
       supabaseFetch(`blend_votes?room_code=eq.${enc}&select=*`),
     ]);
@@ -669,6 +825,7 @@ async function fetchLiveParts(code) {
       submissionMeta: {
         count: subList.length,
         latestAt: subList[0]?.updated_at || null,
+        submissions: subList,
       },
       members: members || [],
       votes: votes || [],
@@ -690,6 +847,7 @@ async function fetchLiveParts(code) {
     submissionMeta: {
       count: subs.length,
       latestAt: subs[0]?.updated_at || null,
+      submissions: subs,
     },
     members,
     votes,

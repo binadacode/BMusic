@@ -24,7 +24,8 @@ data class BlendRoom(
     val hostSourceType: String = HOST_SOURCE_FAVORITES,
     val hostSourcePlaylistId: Long? = null,
     val lastSyncedAt: Long? = null,
-    val contributorSummary: String? = null
+    val contributorSummary: String? = null,
+    val syncedPeopleCount: Int? = null
 ) {
     companion object {
         const val HOST_SOURCE_FAVORITES = "favorites"

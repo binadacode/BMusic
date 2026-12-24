@@ -20,7 +20,8 @@ data class BlendMixResult(
     val songIds: List<String>,
     val sharedSongCount: Int,
     val contributorNames: List<String>,
-    val songPickers: Map<String, List<String>> = emptyMap()
+    val songPickers: Map<String, List<String>> = emptyMap(),
+    val peopleCount: Int = contributorNames.size
 )
 
 /**
@@ -143,11 +144,19 @@ object BlendMixer {
             }
         }
 
+        val distinctPeopleCount = activeBuckets
+            .map { bucket ->
+                bucket.personName.trim().lowercase(Locale.ROOT).ifEmpty { bucket.contributorId }
+            }
+            .distinct()
+            .size
+
         return BlendMixResult(
             songIds = result,
             sharedSongCount = sharedKeys.size,
             contributorNames = activeBuckets.map { it.displayName },
-            songPickers = songPickers
+            songPickers = songPickers,
+            peopleCount = distinctPeopleCount
         )
     }
 }

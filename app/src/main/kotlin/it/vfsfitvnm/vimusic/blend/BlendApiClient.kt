@@ -37,7 +37,10 @@ data class BlendRoomDto(
     val locked: Boolean,
     val shareUrl: String,
     val hostSecret: String? = null,
-    val submissions: List<BlendSubmissionDto> = emptyList()
+    val submissions: List<BlendSubmissionDto> = emptyList(),
+    val lastSyncedAt: String? = null,
+    val syncedPeopleCount: Int? = null,
+    val peopleCount: Int = 1
 )
 
 data class BlendUpNextTrackDto(
@@ -79,7 +82,9 @@ data class BlendLiveStatusDto(
     val submissionCount: Int,
     val roomName: String = "Blend",
     val hostName: String = "Host",
-    val members: List<BlendMemberDto> = emptyList()
+    val members: List<BlendMemberDto> = emptyList(),
+    val peopleCount: Int = 1,
+    val lastSyncedAt: String? = null
 )
 
 object BlendApiClient {
@@ -172,7 +177,9 @@ object BlendApiClient {
         code: String,
         hostSecret: String,
         name: String? = null,
-        locked: Boolean? = null
+        locked: Boolean? = null,
+        lastSyncedAtMs: Long? = null,
+        syncedPeopleCount: Int? = null
     ): Result<BlendRoomDto> = withContext(Dispatchers.IO) {
         runCatching {
             val base = normalizeServerUrl(serverUrl)
@@ -180,6 +187,8 @@ object BlendApiClient {
             val payload = JSONObject().apply {
                 if (name != null) put("name", name)
                 if (locked != null) put("locked", locked)
+                if (lastSyncedAtMs != null && lastSyncedAtMs > 0L) put("lastSyncedAt", lastSyncedAtMs)
+                if (syncedPeopleCount != null && syncedPeopleCount >= 0) put("syncedPeopleCount", syncedPeopleCount)
             }
             val json = requestJson(
                 method = "PATCH",
@@ -310,6 +319,12 @@ object BlendApiClient {
                 )
             }
         }
+        val parsedPeopleCount = when {
+            json.has("peopleCount") && !json.isNull("peopleCount") -> json.optInt("peopleCount", 1)
+            roomObj != null && roomObj.has("peopleCount") && !roomObj.isNull("peopleCount") ->
+                roomObj.optInt("peopleCount", 1)
+            else -> maxOf(1, json.optInt("onlineCount", 1))
+        }
         return BlendLiveStatusDto(
             shouldSkipTrackId = skipCmd?.optString("trackId")?.takeIf { it.isNotBlank() && it != "null" },
             skipCount = votesObj?.optInt("skipCount", 0) ?: 0,
@@ -318,7 +333,9 @@ object BlendApiClient {
             submissionCount = roomObj?.optInt("submissionCount", 0) ?: 0,
             roomName = roomObj?.optString("name", "Blend")?.takeIf { it.isNotBlank() } ?: "Blend",
             hostName = roomObj?.optString("hostName", "Host")?.takeIf { it.isNotBlank() } ?: "Host",
-            members = members
+            members = members,
+            peopleCount = parsedPeopleCount.coerceAtLeast(1),
+            lastSyncedAt = roomObj?.optString("lastSyncedAt")?.takeIf { it.isNotBlank() && it != "null" }
         )
     }
 
@@ -409,6 +426,17 @@ object BlendApiClient {
             }
         }
 
+        val syncedPeople = if (json.has("syncedPeopleCount") && !json.isNull("syncedPeopleCount")) {
+            json.optInt("syncedPeopleCount")
+        } else {
+            null
+        }
+        val peopleCount = if (json.has("peopleCount") && !json.isNull("peopleCount")) {
+            json.optInt("peopleCount", 1).coerceAtLeast(1)
+        } else {
+            (1 + submissions.map { it.contributorName.trim().lowercase() }.distinct().size).coerceAtLeast(1)
+        }
+
         return BlendRoomDto(
             code = code,
             name = json.optString("name", "Blend"),
@@ -416,7 +444,10 @@ object BlendApiClient {
             locked = json.optBoolean("locked", false),
             shareUrl = json.optString("shareUrl").takeIf { it.isNotBlank() } ?: "$baseUrl/b/$code",
             hostSecret = json.optString("hostSecret").takeIf { it.isNotBlank() && it != "null" },
-            submissions = submissions
+            submissions = submissions,
+            lastSyncedAt = json.optString("lastSyncedAt").takeIf { it.isNotBlank() && it != "null" },
+            syncedPeopleCount = syncedPeople,
+            peopleCount = peopleCount
         )
     }
 }

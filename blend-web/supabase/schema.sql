@@ -11,6 +11,8 @@ CREATE TABLE IF NOT EXISTS public.blend_rooms (
     locked BOOLEAN NOT NULL DEFAULT FALSE,
     now_playing JSONB,
     now_playing_updated_at TIMESTAMPTZ,
+    last_synced_at TIMESTAMPTZ,
+    synced_people_count INTEGER CHECK (synced_people_count IS NULL OR synced_people_count >= 0),
     skip_command_track_id TEXT,
     skip_command_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -19,6 +21,8 @@ CREATE TABLE IF NOT EXISTS public.blend_rooms (
 -- Idempotent column additions for existing deployments
 ALTER TABLE public.blend_rooms ADD COLUMN IF NOT EXISTS now_playing JSONB;
 ALTER TABLE public.blend_rooms ADD COLUMN IF NOT EXISTS now_playing_updated_at TIMESTAMPTZ;
+ALTER TABLE public.blend_rooms ADD COLUMN IF NOT EXISTS last_synced_at TIMESTAMPTZ;
+ALTER TABLE public.blend_rooms ADD COLUMN IF NOT EXISTS synced_people_count INTEGER;
 ALTER TABLE public.blend_rooms ADD COLUMN IF NOT EXISTS skip_command_track_id TEXT;
 ALTER TABLE public.blend_rooms ADD COLUMN IF NOT EXISTS skip_command_at TIMESTAMPTZ;
 

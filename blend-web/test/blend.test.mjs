@@ -6,6 +6,8 @@ import path from "node:path";
 import { parsePlaylistReference, PlaylistResolveError } from "../lib/resolver.mjs";
 import {
   addSubmission,
+  computeOnlineCount,
+  computePeopleCount,
   computeSkipThreshold,
   createRoom,
   getLiveState,
@@ -13,6 +15,7 @@ import {
   replaceSubmission,
   setRoomVote,
   updateHostPlayback,
+  updateRoom,
   upsertRoomMember,
 } from "../lib/store.mjs";
 import { createServer } from "../server.mjs";
@@ -385,6 +388,90 @@ test("skip threshold requires 2 skip votes when 3 people are in the room (even i
     assert.equal(afterSecondSkip.live.votes.skipCount, 2);
     assert.equal(afterSecondSkip.live.votes.skipThreshold, 2);
     assert.equal(afterSecondSkip.live.skipCommand?.trackId, "trk_3_people");
+  } finally {
+    await fs.rm(path.resolve(process.cwd(), ".data"), { recursive: true, force: true }).catch(() => {});
+  }
+});
+
+test("peopleCount and onlineCount do not overcount renamed guests, host browser tabs, or offline lurkers", async () => {
+  try {
+    const room = await createRoom({ name: "Sync Test", hostName: "Host" });
+
+    // Guest joins as "Test" first, then submits a playlist as "Aloha" with the same clientId
+    await upsertRoomMember(room.code, { clientId: "guest_aloha_01", displayName: "Test" });
+    await addSubmission(room.code, {
+      contributorName: "Aloha",
+      clientId: "guest_aloha_01",
+      playlist: {
+        source: "youtube",
+        playlistId: "PL_sync_test",
+        playlistUrl: "https://music.youtube.com/playlist?list=PL_sync_test",
+        title: "songs",
+        trackCount: 0,
+        tracks: [],
+      },
+    });
+
+    // Host broadcasts live AND opens the room in a browser tab with the same host name
+    await updateHostPlayback(room.code, room.hostSecret, {
+      trackId: "trk_1",
+      title: "Show Me Love",
+      artists: "",
+      isPlaying: true,
+    });
+    await upsertRoomMember(room.code, { clientId: "guest_host_tab", displayName: "Host" });
+
+    // Offline anonymous lurker who left earlier without submitting
+    await upsertRoomMember(room.code, { clientId: "guest_lurker_99", displayName: "Guest" });
+    const dbPath = path.resolve(process.cwd(), ".data", "blends.json");
+    const db = JSON.parse(await fs.readFile(dbPath, "utf8"));
+    const lurker = db.members.find((m) => m.client_id === "guest_lurker_99");
+    lurker.last_seen_at = new Date(Date.now() - 15 * 60_000).toISOString();
+    await fs.writeFile(dbPath, JSON.stringify(db, null, 2), "utf8");
+
+    const live = await getLiveState(room.code);
+    assert.equal(live.peopleCount, 2);
+    assert.equal(live.room.peopleCount, 2);
+    assert.equal(live.onlineCount, 2);
+
+    // Pure helper checks
+    assert.equal(
+      computePeopleCount({
+        hostName: "Host",
+        submissions: [{ client_id: "g_aloha1", contributor_name: "Aloha" }],
+        members: [
+          { clientId: "host", displayName: "Host", isHost: true, isOnline: true },
+          { clientId: "g_aloha1", displayName: "Test", isHost: false, isOnline: true },
+        ],
+      }),
+      2
+    );
+    assert.equal(
+      computeOnlineCount("Host", [
+        { clientId: "host", displayName: "Host", isHost: true, isOnline: true },
+        { clientId: "g_host1", displayName: "Host", isHost: false, isOnline: true },
+        { clientId: "g_aloha1", displayName: "Aloha", isHost: false, isOnline: true },
+      ]),
+      2
+    );
+
+    // Host reports latest sync timestamp & syncedPeopleCount via updateRoom
+    const syncedAtMs = Date.now() - 60_000;
+    const updated = await updateRoom(room.code, room.hostSecret, {
+      lastSyncedAt: syncedAtMs,
+      syncedPeopleCount: 2,
+    });
+    assert.equal(updated.room.syncedPeopleCount, 2);
+    assert.equal(Date.parse(updated.room.lastSyncedAt), syncedAtMs);
+
+    const liveAfterSync = await getLiveState(room.code);
+    assert.equal(liveAfterSync.room.syncedPeopleCount, 2);
+    assert.equal(Date.parse(liveAfterSync.room.lastSyncedAt), syncedAtMs);
+
+    const pub = await getRoomPublic(room.code);
+    assert.equal(pub.peopleCount, 2);
+    assert.equal(pub.syncedPeopleCount, 2);
+    assert.equal(Date.parse(pub.lastSyncedAt), syncedAtMs);
   } finally {
     await fs.rm(path.resolve(process.cwd(), ".data"), { recursive: true, force: true }).catch(() => {});
   }

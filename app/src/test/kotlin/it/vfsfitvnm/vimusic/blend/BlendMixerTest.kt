@@ -110,4 +110,29 @@ class BlendMixerTest {
         val invalid = BlendApiClient.parseBlendInput("not a valid link!", "")
         assertNull(invalid)
     }
+
+    @Test
+    fun peopleCountDeduplicatesSamePersonAcrossBuckets() {
+        val host = ContributorBucket(
+            contributorId = "host",
+            displayName = "Host (Liked)",
+            personName = "Host",
+            tracks = listOf(BlendCandidateTrack("s1", "Song 1", "Artist 1"))
+        )
+        val duplicateHostSub = ContributorBucket(
+            contributorId = "friend:host",
+            displayName = "Host",
+            personName = "Host",
+            tracks = listOf(BlendCandidateTrack("s2", "Song 2", "Artist 2"))
+        )
+        val friend = ContributorBucket(
+            contributorId = "friend:aloha",
+            displayName = "Aloha",
+            personName = "Aloha",
+            tracks = listOf(BlendCandidateTrack("s3", "Song 3", "Artist 3"))
+        )
+
+        val result = BlendMixer.mix(listOf(host, duplicateHostSub, friend), random = Random(1))
+        assertEquals(2, result.peopleCount)
+    }
 }

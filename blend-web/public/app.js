@@ -256,6 +256,7 @@ async function initRoom(code) {
   const connectRoomTitle = document.getElementById("connect-room-title");
   const connectRoomSubtitle = document.getElementById("connect-room-subtitle");
   const connectGuestAvatars = document.getElementById("connect-guest-avatars");
+  const connectSyncMeta = document.getElementById("connect-sync-meta");
   const connectLockedBanner = document.getElementById("connect-locked-banner");
   const connectReplacingBanner = document.getElementById("connect-replacing-banner");
   const connectServiceList = document.getElementById("connect-service-list");
@@ -314,6 +315,8 @@ async function initRoom(code) {
   // Live Room elements
   const liveRoomTitle = document.getElementById("live-room-title");
   const liveRoomSubtitle = document.getElementById("live-room-subtitle");
+  const liveSyncMeta = document.getElementById("live-sync-meta");
+  const liveSyncNote = document.getElementById("live-sync-note");
   const npPickerAvatars = document.getElementById("np-picker-avatars");
   const npPickerLabel = document.getElementById("np-picker-label");
   const npSourcePill = document.getElementById("np-source-pill");
@@ -1210,6 +1213,99 @@ async function initRoom(code) {
     });
   }
 
+  function formatPeopleLabel(count) {
+    const n = Math.max(1, Number(count) || 1);
+    return n === 1 ? "1 Person" : `${n} People`;
+  }
+
+  function formatPeopleLower(count) {
+    const n = Math.max(1, Number(count) || 1);
+    return n === 1 ? "1 person" : `${n} people`;
+  }
+
+  function formatRelativeSyncTime(isoString) {
+    if (!isoString) return null;
+    const ts = Date.parse(isoString);
+    if (!Number.isFinite(ts)) return null;
+    const diffMs = Math.max(0, Date.now() - ts);
+    const diffMin = Math.floor(diffMs / 60000);
+    if (diffMin < 1) return "just now";
+    if (diffMin < 60) return `${diffMin}m ago`;
+    const diffHours = Math.floor(diffMin / 60);
+    if (diffHours < 24) return `${diffHours}h ago`;
+    try {
+      return new Intl.DateTimeFormat(undefined, {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      }).format(new Date(ts));
+    } catch {
+      return `${Math.floor(diffHours / 24)}d ago`;
+    }
+  }
+
+  function getAccuratePeopleCount() {
+    const liveCount = liveState?.peopleCount ?? liveState?.room?.peopleCount;
+    if (Number.isFinite(Number(liveCount)) && Number(liveCount) > 0) {
+      return Math.round(Number(liveCount));
+    }
+    const roomCount = currentRoom?.peopleCount;
+    if (Number.isFinite(Number(roomCount)) && Number(roomCount) > 0) {
+      return Math.round(Number(roomCount));
+    }
+    return Math.max(1, getUniqueGuests(currentRoom || {}).length);
+  }
+
+  function renderSyncStatusMeta() {
+    if (!currentRoom) return;
+    const peopleCount = getAccuratePeopleCount();
+    const lastSyncedAt = liveState?.room?.lastSyncedAt || currentRoom.lastSyncedAt || null;
+    const syncedPeopleRaw = liveState?.room?.syncedPeopleCount ?? currentRoom.syncedPeopleCount ?? null;
+    const syncedPeople =
+      syncedPeopleRaw !== null && Number.isFinite(Number(syncedPeopleRaw)) && Number(syncedPeopleRaw) > 0
+        ? Math.round(Number(syncedPeopleRaw))
+        : null;
+
+    let latestSubMs = 0;
+    const liveLatestSub = liveState?.room?.latestSubmissionAt;
+    if (liveLatestSub && Number.isFinite(Date.parse(liveLatestSub))) {
+      latestSubMs = Date.parse(liveLatestSub);
+    } else {
+      for (const s of currentRoom.submissions || []) {
+        const ms = Date.parse(s.updatedAt || s.createdAt || "");
+        if (Number.isFinite(ms) && ms > latestSubMs) latestSubMs = ms;
+      }
+    }
+
+    const relative = formatRelativeSyncTime(lastSyncedAt);
+    const syncedMs = lastSyncedAt ? Date.parse(lastSyncedAt) : 0;
+    const hasPendingUpdate = Boolean(syncedMs && latestSubMs && latestSubMs - syncedMs > 2000);
+
+    let summary;
+    if (relative) {
+      const displayPeople = syncedPeople ?? peopleCount;
+      summary = `${formatPeopleLower(displayPeople)} · Last synced ${relative}${hasPendingUpdate ? " · Update ready" : ""}`;
+    } else {
+      summary = `${formatPeopleLower(peopleCount)} · Not synced by host yet`;
+    }
+
+    roomGuestsText.textContent = formatPeopleLabel(peopleCount);
+
+    if (connectSyncMeta) {
+      connectSyncMeta.textContent = summary;
+      connectSyncMeta.classList.remove("hidden");
+    }
+    if (liveSyncMeta) {
+      liveSyncMeta.textContent = summary;
+    }
+    if (liveSyncNote) {
+      liveSyncNote.textContent = relative
+        ? `Last synced ${relative} (${formatPeopleLower(syncedPeople ?? peopleCount)}) · Tap Sync in ${currentRoom.hostName}'s ViMusic for new tracks.`
+        : `Tap Sync in ${currentRoom.hostName}'s ViMusic app to pull new tracks.`;
+    }
+  }
+
   function renderLiveRoom() {
     if (!currentRoom) return;
     liveRoomTitle.textContent = currentRoom.name;
@@ -1220,6 +1316,7 @@ async function initRoom(code) {
     } else {
       liveRoomSubtitle.textContent = `Waiting for ${currentRoom.hostName}'s ViMusic · Vote to skip`;
     }
+    renderSyncStatusMeta();
     updatePlaylistActionUi();
     renderNowPlayingAndVotes();
     renderQueueAndPlaylists();
@@ -1247,14 +1344,9 @@ async function initRoom(code) {
       showToast(`Crowd voted skip — signaling ${currentRoom?.hostName || "Host"}'s ViMusic`);
     }
 
-    // Update topbar guest count cleanly with live members + contributors
+    // Keep topbar people count & latest sync metadata in sync with server snapshot
     if (currentRoom) {
-      const guestNames = new Set(getUniqueGuests(currentRoom).map((n) => n.toLowerCase()));
-      for (const m of nextLive.members || []) {
-        if (m.displayName) guestNames.add(m.displayName.trim().toLowerCase());
-      }
-      const totalGuests = Math.max(guestNames.size, nextLive.onlineCount || 1);
-      roomGuestsText.textContent = `${totalGuests} Guest${totalGuests === 1 ? "" : "s"}`;
+      renderSyncStatusMeta();
     }
 
     // Auto-reload room submissions when another guest adds or removes a playlist
@@ -1373,7 +1465,7 @@ async function initRoom(code) {
 
     document.title = `${room.name} — ViMusic Blend`;
     roomCodeText.textContent = room.code.toUpperCase();
-    roomGuestsText.textContent = `${guestCount} Guest${guestCount === 1 ? "" : "s"}`;
+    renderSyncStatusMeta();
 
     connectRoomTitle.textContent = room.name;
     connectRoomSubtitle.textContent = `Pick one music service to pull your group's favorite tracks into ${room.name}.`;
@@ -1438,6 +1530,9 @@ async function initRoom(code) {
     if (!document.hidden) syncPresence();
   }, 30000);
   setInterval(updateLiveProgressBar, 500);
+  setInterval(() => {
+    if (!document.hidden && currentRoom) renderSyncStatusMeta();
+  }, 30000);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) {
       pollLiveState();

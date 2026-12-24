@@ -16,7 +16,7 @@
       href="https://fonts.googleapis.com/css2?family=Afacad+Flux:wght@600;700&family=Instrument+Sans:wght@400;500;600&family=Spline+Sans+Mono:wght@500&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=live8" />
+    <link rel="stylesheet" href="/styles.css?v=live9" />
   </head>
   <body>
     <main class="phone-shell">
@@ -130,7 +130,7 @@
             </button>
 
             <span id="room-guests-pill" class="pill pill-muted tabular-nums" role="status">
-              <span id="room-guests-text" class="label-sm">1 Guest</span>
+              <span id="room-guests-text" class="label-sm">1 Person</span>
             </span>
 
             <button
@@ -166,6 +166,7 @@
                   <span>Invite Friends</span>
                 </button>
               </div>
+              <p id="connect-sync-meta" class="sync-meta hidden"></p>
             </div>
 
             <div id="connect-locked-banner" class="banner banner-warn hidden">
@@ -416,6 +417,7 @@
               <p id="live-room-subtitle" class="body-md">
                 Playing on Host&apos;s ViMusic · Vote to skip
               </p>
+              <p id="live-sync-meta" class="sync-meta"></p>
             </div>
 
             <!-- Now Playing Card with Skip Voting -->
@@ -488,7 +490,7 @@
               </span>
               <span id="live-add-playlist-label">Change Playlist</span>
             </button>
-            <p class="sync-note">Host&apos;s ViMusic app syncs new tracks automatically.</p>
+            <p id="live-sync-note" class="sync-note">Tap Sync in the host&apos;s ViMusic app to pull new tracks.</p>
           </footer>
         </section>
       </div>
@@ -508,6 +510,6 @@
     </main>
 
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-    <script src="/app.js?v=live10" type="module"></script>
+    <script src="/app.js?v=live11" type="module"></script>
   </body>
 </html>
